@@ -88,6 +88,7 @@ for p in \
   etc/nginx \
   etc/powerdns \
   etc/stalwart \
+  etc/letsencrypt \
   etc/systemd/system/yakoupanel-panel.service \
   etc/systemd/system/yakoupanel-agent.service \
   etc/systemd/system/yakoupanel-kratos.service \
@@ -97,6 +98,12 @@ do
   if [ -e "/$p" ] || [ -L "/$p" ]; then printf '%s\n' "$p" >> "$CONFIG_LIST"; fi
 done
 tar -czpf "$BACKUP/configs.tar.gz" -C / -T "$CONFIG_LIST"
+for p in var/lib/yakoupanel-panel var/lib/yakoupanel-agent opt/yakou-apps/traccar; do
+  if [ -e "/$p" ] || [ -L "/$p" ]; then printf '%s\\n' "$p"; fi
+done > "$BACKUP/data-paths.txt"
+if [ -s "$BACKUP/data-paths.txt" ]; then
+  tar -czpf "$BACKUP/runtime-data.tar.gz" -C / -T "$BACKUP/data-paths.txt"
+fi
 
 log "حفظ المصدر والثنائيات الحالية"
 tar -czpf "$BACKUP/source-before-update.tar.gz" -C /opt yakoupanel-panel
@@ -183,13 +190,31 @@ YAKOUPANEL_GO_ROOT="$GO_ROOT" \
 "$STAGE/bin/yakoupanel-bootstrap" --config /etc/yakoupanel/config.toml update --force --from-source
 
 log "فحص الإصدار والخدمات"
-"$PANEL_BIN" version
-for unit in yakoupanel-panel.service yakoupanel-agent.service nginx.service mariadb.service; do
+VERSION_OUTPUT="$("$PANEL_BIN" version)"
+printf '%s\\n' "$VERSION_OUTPUT"
+printf '%s\\n' "$VERSION_OUTPUT" | grep -Fq "$SOURCE_SHA" || die "الباينري الجديد لا يعلن Commit المصدر المتوقع."
+for unit in \
+  yakoupanel-panel.service \
+  yakoupanel-agent.service \
+  yakoupanel-kratos.service \
+  yakoupanel-stalwart.service \
+  yakoupanel-webmail.service \
+  nginx.service \
+  mariadb.service \
+  redis-server.service \
+  pdns.service
+do
   if systemctl list-unit-files "$unit" --no-legend 2>/dev/null | grep -q "$unit"; then
     systemctl is-active --quiet "$unit" || die "الخدمة $unit ليست نشطة بعد التحديث."
   fi
 done
 nginx -t
+if [ -s /opt/yakou-apps/traccar/compose.json ] && command -v docker >/dev/null 2>&1; then
+  GPS_SERVICES="$(docker compose -f /opt/yakou-apps/traccar/compose.json ps --status running --services 2>/dev/null || true)"
+  printf '%s\\n' "$GPS_SERVICES"
+  printf '%s\\n' "$GPS_SERVICES" | grep -qx app || die "تطبيق YakouGPS/Traccar ليس نشطًا."
+  printf '%s\\n' "$GPS_SERVICES" | grep -qx db || die "قاعدة بيانات YakouGPS/Traccar ليست نشطة."
+fi
 echo
 echo "=============================================================="
 echo "تم تحديث YakouPanel 2.1 RC1 بنجاح."
