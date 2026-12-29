@@ -8,6 +8,7 @@ on:
       - .github/workflows/prestashop-package-validation.yml
       - core-source/panel-agent/internal/commands/prestashop_install.go
       - core-source/panel-api/internal/apps/prestashop.go
+      - core-source/panel-agent/internal/commands/prestashop_install_test.go
   workflow_dispatch:
 
 permissions:
@@ -25,6 +26,8 @@ jobs:
           URL='https://assets.prestashop3.com/dst/edition/corporate/9.2.2-7.0/prestashop_edition_classic_version_9.2.2-7.0.zip?source=yakoupanel'
           curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 --output "$RUNNER_TEMP/prestashop-classic.zip" "$URL"
           test -s "$RUNNER_TEMP/prestashop-classic.zip"
+          EXPECTED_SHA256='05bc1506ff79b280ee25c4f30e995521354d865042054ebb64235b916fc9ba6b'
+          printf '%s  %s\\n' "$EXPECTED_SHA256" "$RUNNER_TEMP/prestashop-classic.zip" | sha256sum --check -
           sha256sum "$RUNNER_TEMP/prestashop-classic.zip" | tee "$RUNNER_TEMP/prestashop.sha256"
           echo '## Official PrestaShop 9.2.2-7.0 package' >> "$GITHUB_STEP_SUMMARY"
           echo 'SHA-256:' >> "$GITHUB_STEP_SUMMARY"
