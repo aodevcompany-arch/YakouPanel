@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// assertSafeInstallRoot rejects a symlinked or non-directory install target
+// assertSafeInstallPath rejects a symlinked or non-directory install target
 // before the installer runs privileged filesystem operations. Missing target
 // components are allowed because a new subdirectory may be created later.
-func assertSafeInstallRoot(root string) error {
+func assertSafeInstallPath(root string) error {
 	if root == "" || !filepath.IsAbs(root) || filepath.Clean(root) != root || root == string(os.PathSeparator) {
 		return fmt.Errorf("install root must be an absolute, clean, non-root path")
 	}
