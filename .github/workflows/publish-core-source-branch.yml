@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   publish-source-root:
-    name: Mirror core-source to updater branch root
+    name: Mirror core-source while preserving trusted updater workflows
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout engineering branch
@@ -26,25 +26,33 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Publish core source at the updater branch root
+      - name: Publish application source and retain branch workflows
         shell: bash
         run: |
           set -Eeuo pipefail
           git fetch origin yakoupanel-core-source
-          SOURCE_TREE="$(git rev-parse "${GITHUB_SHA}:core-source")"
           PARENT="$(git rev-parse refs/remotes/origin/yakoupanel-core-source)"
+          TMP="$(mktemp -d "$RUNNER_TEMP/yakoupanel-source.XXXXXXXX")"
+          trap 'rm -rf "$TMP"' EXIT
 
-          # The updater branch is a production source snapshot, not a CI
-          # repository. Remove embedded workflow definitions so GITHUB_TOKEN
-          # never needs the privileged workflows permission to publish it.
-          INDEX_FILE="$(mktemp)"
-          trap 'rm -f "$INDEX_FILE"' EXIT
-          export GIT_INDEX_FILE="$INDEX_FILE"
-          git read-tree "$SOURCE_TREE"
-          git rm -r --cached --ignore-unmatch .github >/dev/null
-          RUNTIME_TREE="$(git write-tree)"
+          # Keep the previously reviewed source-branch workflows unchanged.
+          git archive "$PARENT" .github | tar -x -C "$TMP"
+
+          # Replace the source tree at repository root but never overwrite
+          # .github; that avoids requiring the Actions token's workflows scope.
+          git archive "$GITHUB_SHA" core-source |
+            tar -x -C "$TMP" --strip-components=1 \
+              --exclude='core-source/.github' \
+              --exclude='core-source/.github/**'
+
+          export GIT_INDEX_FILE="$TMP/index"
+          git read-tree --empty
+          git --git-dir="$GITHUB_WORKSPACE/.git" --work-tree="$TMP" add -A
+          TREE="$(git --git-dir="$GITHUB_WORKSPACE/.git" write-tree)"
+          COMMIT="$(printf 'source: sync YakouPanel core source from %s\n' "$GITHUB_SHA" |
+            git -c user.name='YakouPanel Source Bot' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                --git-dir="$GITHUB_WORKSPACE/.git" commit-tree "$TREE" -p "$PARENT")"
           unset GIT_INDEX_FILE
-
-          COMMIT="$(printf 'source: sync core-source from %s\\n' "$GITHUB_SHA" | git -c user.name='YakouPanel Source Bot' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$RUNTIME_TREE" -p "$PARENT")"
           git push origin "$COMMIT:refs/heads/yakoupanel-core-source"
-          echo "Published core source commit: $COMMIT"
+          echo "Published YakouPanel source commit: $COMMIT"
