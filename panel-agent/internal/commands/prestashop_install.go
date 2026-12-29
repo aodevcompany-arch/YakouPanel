@@ -227,7 +227,7 @@ func validatePrestaShopFPMModules(modules map[string]bool, version string) error
 	return nil
 }
 
-var prestashopPoolMemoryDirectiveRE = regexp.MustCompile(`^\\s*php(_admin)?_value\\[memory_limit\\]\\s*=\\s*([^;\\s]+)`)
+var prestashopPoolMemoryDirectiveRE = regexp.MustCompile(`^\s*php(_admin)?_value\[memory_limit\]\s*=\s*([^;\s]+)`)
 
 // prestashopPoolMemoryLimit returns the effective memory_limit directive from
 // the rendered pool file. php_admin_value takes precedence over php_value,
