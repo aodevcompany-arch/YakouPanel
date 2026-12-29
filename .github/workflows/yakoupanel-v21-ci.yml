@@ -108,7 +108,38 @@ jobs:
           export GOTOOLCHAIN=local
           export GOFLAGS="-p=2 -mod=readonly"
           go test ./panel-agent/internal/commands ./panel-api/internal/apps
-          go test ./panel-api/internal/api -run '^TestResolveApplicationPHPVersion$' -count=1
+          go test ./panel-api/internal/api -run '^TestResolveApplicationPHPVersion
+      - name: Build modified YakouPanel binaries
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd core-source
+          export GOTOOLCHAIN=local
+          export GOFLAGS="-p=2 -mod=readonly"
+          go build -trimpath -o "$RUNNER_TEMP/yakoupanel-panel" ./panel-api/cmd/server
+          go build -trimpath -o "$RUNNER_TEMP/yakoupanel-agent" ./panel-agent/cmd/yakoupanel-agent
+          test -s "$RUNNER_TEMP/yakoupanel-panel"
+          test -s "$RUNNER_TEMP/yakoupanel-agent"
+
+      - name: Run complete release build and regression checks
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$YAKOU_PACKAGE"
+          bash build-check.sh --full
+
+      - name: Preserve build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yakoupanel-v21-validation-logs
+          path: |
+            ~/yakou-build-tmp/**/*.log
+            ~/yakou-npm-cache/_logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+ -count=1
+          go test ./panel-api/internal/reconciler -run '^(TestDesiredSubdomainDelegationRecords_|TestIsDirectSubdomainName|TestNormalizeDNSHost|TestSubdomainDelegationAllowed)' -count=1
 
       - name: Build modified YakouPanel binaries
         shell: bash
