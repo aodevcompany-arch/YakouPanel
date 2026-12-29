@@ -16,11 +16,11 @@ func TestAssertSafeInstallRoot(t *testing.T) {
 	if err := os.Mkdir(realDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := assertSafeInstallRoot(realDir); err != nil {
+	if err := assertSafeInstallPath(realDir); err != nil {
 		t.Errorf("real dir should be allowed, got %v", err)
 	}
 
-	if err := assertSafeInstallRoot(filepath.Join(base, "does-not-exist")); err != nil {
+	if err := assertSafeInstallPath(filepath.Join(base, "does-not-exist")); err != nil {
 		t.Errorf("missing path should be allowed (created later), got %v", err)
 	}
 
@@ -32,7 +32,7 @@ func TestAssertSafeInstallRoot(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := assertSafeInstallRoot(link); err == nil {
+	if err := assertSafeInstallPath(link); err == nil {
 		t.Error("symlinked install root must be refused")
 	}
 
@@ -40,7 +40,7 @@ func TestAssertSafeInstallRoot(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := assertSafeInstallRoot(file); err == nil {
+	if err := assertSafeInstallPath(file); err == nil {
 		t.Error("non-directory install root must be refused")
 	}
 }
