@@ -146,3 +146,25 @@ func TestNormalizeDNSHost(t *testing.T) {
 		}
 	}
 }
+
+func TestSubdomainDelegationAllowedRequiresParentConsentAcrossTenants(t *testing.T) {
+	parent := &models.Domain{UserID: "owner-a"}
+	child := &models.Domain{UserID: "owner-a"}
+	if !subdomainDelegationAllowed(parent, child) {
+		t.Fatal("same-owner subdomain must be delegated without cross-tenant consent")
+	}
+
+	child.UserID = "owner-b"
+	if subdomainDelegationAllowed(parent, child) {
+		t.Fatal("cross-tenant child must not be delegated when parent consent is disabled")
+	}
+
+	parent.AllowSubdomainDelegation = true
+	if !subdomainDelegationAllowed(parent, child) {
+		t.Fatal("cross-tenant child should be delegated after parent owner opts in")
+	}
+
+	if subdomainDelegationAllowed(nil, child) || subdomainDelegationAllowed(parent, nil) {
+		t.Fatal("nil domains must fail closed")
+	}
+}
