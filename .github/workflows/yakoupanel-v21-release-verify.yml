@@ -98,7 +98,6 @@ jobs:
           export GOTOOLCHAIN=local
           export GOFLAGS="-p=2 -mod=readonly"
           go test ./panel-agent/internal/commands ./panel-api/internal/apps
-          go test ./panel-api/cmd/server -run 'TestUpdateBaseRef_|TestUpdateTargetRef_|TestParseReleaseChannel' -count=1
           go test ./panel-api/internal/api -run 'TestResolveApplicationPHPVersion' -count=1
           go test ./panel-api/internal/dnscompile ./panel-api/internal/reconciler -run '^(TestCompile_|TestDesiredSubdomainDelegationRecords_|TestIsDirectSubdomainName|TestNormalizeDNSHost|TestSubdomainDelegationAllowed)' -count=1
 
@@ -113,6 +112,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           NODE_OPTIONS="--max-old-space-size=2048" npm run build
           cd ..
+          go test ./panel-api/cmd/server -run 'TestUpdateBaseRef_|TestUpdateTargetRef_|TestParseReleaseChannel' -count=1
           go build -trimpath -o "$RUNNER_TEMP/yakoupanel-panel" ./panel-api/cmd/server
           go build -trimpath -o "$RUNNER_TEMP/yakoupanel-agent" ./panel-agent/cmd/yakoupanel-agent
           test -s "$RUNNER_TEMP/yakoupanel-panel"
