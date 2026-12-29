@@ -141,6 +141,49 @@ jobs:
           cd "$YAKOU_PACKAGE"
           bash build-check.sh --full
 
+      - name: Run PrestaShop runtime compatibility unit tests
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          SOURCE_DIR="$(find "$HOME/yakou-build-tmp" -type d -path '*/src/panel-agent/internal/commands' -print -quit | sed 's#/panel-agent/internal/commands$##')"
+          [[ -n "$SOURCE_DIR" && -d "$SOURCE_DIR/panel-api/internal/apps" ]] || {
+            echo "Could not locate extracted core source workspace" >&2
+            exit 1
+          }
+          cd "$SOURCE_DIR"
+          go test ./panel-agent/internal/commands -run '^(TestIsPrestaShopPHPVersionSupported|TestValidatePrestaShopPHPInfo_)' -count=1
+          go test ./panel-api/internal/apps -run '^TestRegisterDefaults_RegistersPrestaShopPHPCompatibility        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yakoupanel-source-validation-logs
+          path: |
+            ~/yakou-build-tmp/**/*.log
+            ~/yakou-npm-cache/_logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+ -count=1
+          go build -trimpath -o "$RUNNER_TEMP/yakoupanel-panel" ./panel-api/cmd/server
+          go build -trimpath -o "$RUNNER_TEMP/yakoupanel-agent" ./panel-agent/cmd/yakoupanel-agent
+
+      - name: Run the release full build and automated checks
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$YAKOU_PACKAGE"
+          bash build-check.sh --full
+
+      - name: Preserve validation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yakoupanel-source-validation-logs
+          path: |
+            ~/yakou-build-tmp/**/*.log
+            ~/yakou-npm-cache/_logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+ -count=1
+
       - name: Preserve validation logs
         if: always()
         uses: actions/upload-artifact@v4
