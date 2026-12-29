@@ -431,7 +431,7 @@ chmod 0750 "$WR"`)
 				if _, err := gitOut(repoDir, "cat-file", "-e", resetRef+"^{commit}"); err != nil {
 					return fmt.Errorf("pinned YakouPanel update commit %s is not present in the verified checkout: %w", resetRef, err)
 				}
-				fmt.Printf("  update target: pinned to verified bootstrap commit %s\\n", shortSHA7(resetRef))
+				fmt.Printf("  update target: pinned to verified bootstrap commit %s\n", shortSHA7(resetRef))
 			}
 			if followStable {
 				// Fetched separately from main: the `stable` tag is absent on
