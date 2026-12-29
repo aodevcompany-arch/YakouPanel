@@ -40,7 +40,7 @@ func newUpdateCmd() *cobra.Command {
 		Use:   "update",
 		Short: "Pull latest code, rebuild, migrate, and restart services",
 		Long: `Performs a self-update:
-  1. git fetch + hard-reset to origin/main. Local tracked-file drift is
+  1. git fetch + hard-reset to origin/yakoupanel-core-source. Local tracked-file drift is
      discarded (the VM is a deployment target — origin is authoritative);
      untracked files like node_modules, .env, bin/, .cache/ are preserved.
      Any discarded drift is printed as a diffstat so it's visible; recover
@@ -375,8 +375,8 @@ WR=/var/www/yakoupanel-acme
 chown root:www-data "$WR"
 chmod 0750 "$WR"`)
 		}},
-		{"git fetch + reset to release channel", func() error {
-			// Release channel (GH #445): "development" tracks origin/main
+		{"git fetch + reset to YakouPanel release channel", func() error {
+			// Release channel (GH #445): "development" tracks origin/yakoupanel-core-source
 			// (historical behavior); "stable" tracks the movable `stable`
 			// tag (a reviewed build promoted via `yakoupanel release promote`).
 			channel, channelErr := releaseChannel()
@@ -389,10 +389,10 @@ chmod 0750 "$WR"`)
 			// file drift (typical cause: operator `sed`/patches a file in
 			// place on the VM to test a fix, then later commits the same
 			// change from a dev box and pushes) is ALWAYS disposable on
-			// update — the authoritative copy is origin/main. Using
+			// update — the authoritative copy is origin/yakoupanel-core-source. Using
 			// `git pull --ff-only` fails loudly in this case and forces the
 			// operator to hand-stash or hand-reset before the update can
-			// proceed; switching to fetch + `reset --hard origin/main`
+			// proceed; switching to fetch + `reset --hard origin/yakoupanel-core-source`
 			// makes the update self-healing without clobbering anything
 			// the operator would actually want to keep.
 			//
@@ -401,24 +401,23 @@ chmod 0750 "$WR"`)
 			// content. Be LOUD about discarded drift so an operator who
 			// didn't expect it sees what's gone and can recover it from
 			// reflog if needed.
-			// One-time self-cutover to GitHub: the forge moved retired Gitea
-			// (git.jabali-panel.com / git.linux-hosting.co.il) → Codeberg →
-			// GitHub (shukiv/jabali-panel; Codeberg dropped after its release
-			// storage quota kept 413-ing publishes). Any origin still pointing
-			// at a superseded host is repointed to GitHub here, so after this
-			// one update the host fetches from GitHub directly and every
-			// subsequent update comes from GitHub. Idempotent + best-effort.
-			if u, uerr := gitOut(repoDir, "remote", "get-url", "origin"); uerr == nil {
-				u = strings.TrimSpace(u)
-				if strings.Contains(u, "git.jabali-panel.com") ||
-					strings.Contains(u, "git.linux-hosting.co.il") ||
-					strings.Contains(u, "codeberg.org") {
-					_ = gitRun(repoDir, "remote", "set-url", "origin", canonicalRepoURL)
+			// The installed custom source snapshot used a local directory as its
+			// origin. Repoint that checkout to the customer's YakouPanel GitHub
+			// repository before fetching. Never fetch upstream JabaliPanel.
+			originURL, originErr := gitOut(repoDir, "remote", "get-url", "origin")
+			if originErr != nil {
+				if err := gitRun(repoDir, "remote", "add", "origin", canonicalRepoURL); err != nil {
+					return fmt.Errorf("configure YakouPanel GitHub origin: %w", err)
+				}
+			} else if strings.TrimSpace(originURL) != canonicalRepoURL {
+				if err := gitRun(repoDir, "remote", "set-url", "origin", canonicalRepoURL); err != nil {
+					return fmt.Errorf("repoint origin to YakouPanel GitHub repository: %w", err)
 				}
 			}
-			// Always fetch main (required).
-			if err := gitRun(repoDir, "fetch", "origin", "main"); err != nil {
-				return err
+			// Fetch the root-level source branch; the repository's main branch
+			// intentionally retains public release bundles and documentation.
+			if err := gitRun(repoDir, "fetch", "origin", canonicalRepoBranch); err != nil {
+				return fmt.Errorf("fetch YakouPanel source branch %s: %w", canonicalRepoBranch, err)
 			}
 			resetRef, followStable := updateBaseRef(channel, channelErr)
 			if followStable {
