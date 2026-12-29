@@ -397,3 +397,18 @@ func TestEveryAppHasTags(t *testing.T) {
 		}
 	}
 }
+
+func TestRegisterDefaults_RegistersPrestaShopPHPCompatibility(t *testing.T) {
+	r := New()
+	if err := RegisterDefaults(r); err != nil {
+		t.Fatalf("RegisterDefaults: %v", err)
+	}
+	p, ok := r.Get("prestashop")
+	if !ok {
+		t.Fatal("prestashop not registered after RegisterDefaults")
+	}
+	want := []string{"8.1", "8.2", "8.3", "8.4", "8.5"}
+	if strings.Join(p.SupportedPHPVersions, ",") != strings.Join(want, ",") {
+		t.Fatalf("PrestaShop supported PHP versions = %v, want %v", p.SupportedPHPVersions, want)
+	}
+}
