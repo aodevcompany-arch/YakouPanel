@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ type prestashopInstallReq struct {
 	Subdirectory   string `json:"subdirectory"`
 	SiteURL        string `json:"site_url"`
 	PHPVersion     string `json:"php_version"`
+	PoolSlug       string `json:"pool_slug"`
 	UseWWW         bool   `json:"use_www"`
 	DBName         string `json:"db_name"`
 	DBUser         string `json:"db_user"`
@@ -149,10 +151,14 @@ func validatePrestaShopPHPInfo(info prestashopPHPInfo) error {
 // preflightPrestaShopPHP runs under the tenant's pinned CLI PHP binary. This
 // catches CLI/FPM version drift, missing extensions, and restrictive ini
 // settings before the installer writes anything into the site's document root.
-func preflightPrestaShopPHP(ctx context.Context, osUser, domainPHPVersion string) error {
+func preflightPrestaShopPHP(ctx context.Context, osUser, domainPHPVersion, poolSlug string) error {
 	if !isPrestaShopPHPVersionSupported(domainPHPVersion) {
 		return fmt.Errorf("PrestaShop %s requires PHP 8.1–8.5; this domain is assigned PHP %s", prestashopVersion, domainPHPVersion)
 	}
+	if !phpPoolSlugRegex.MatchString(poolSlug) || strings.Contains(poolSlug, "..") {
+		return fmt.Errorf("invalid PHP-FPM pool identity for PrestaShop: %q", poolSlug)
+	}
+
 	phpCLI := "php" + domainPHPVersion
 	if _, err := exec.LookPath(phpCLI); err != nil {
 		return fmt.Errorf("PHP %s CLI is not installed; install that PHP version before installing PrestaShop", domainPHPVersion)
@@ -173,7 +179,139 @@ func preflightPrestaShopPHP(ctx context.Context, osUser, domainPHPVersion string
 	if err := json.Unmarshal(out[start:end+1], &info); err != nil {
 		return fmt.Errorf("parse tenant PHP CLI probe: %w (output: %s)", err, truncateStr(string(out), 512))
 	}
-	return validatePrestaShopPHPInfoForVersion(info, domainPHPVersion)
+	if err := validatePrestaShopPHPInfoForVersion(info, domainPHPVersion); err != nil {
+		return err
+	}
+
+	// The domain may use an additional versioned pool (e.g. alice-php8.5).
+	// Validate the modules loaded by that exact PHP-FPM master, not just the
+	// tenant's CLI SAPI, which can have a different extension set.
+	fpmModules, err := phpFPMModules(ctx, domainPHPVersion, poolSlug)
+	if err != nil {
+		return fmt.Errorf("inspect PHP-FPM %s pool %s modules: %w", domainPHPVersion, poolSlug, err)
+	}
+	if err := validatePrestaShopFPMModules(fpmModules, domainPHPVersion); err != nil {
+		return err
+	}
+
+	poolConfigPath := filepath.Join("/etc/php", domainPHPVersion, "fpm", "pool.d", "yakoupanel-"+poolSlug+".conf")
+	poolConfig, err := os.ReadFile(poolConfigPath)
+	if err != nil {
+		return fmt.Errorf("read assigned PHP-FPM pool config %s: %w", poolConfigPath, err)
+	}
+	memoryValue, found := prestashopPoolMemoryLimit(string(poolConfig))
+	if !found {
+		memoryValue, err = readPrestaShopFPMIniMemoryLimit(ctx, domainPHPVersion, poolSlug)
+		if err != nil {
+			return fmt.Errorf("read PHP-FPM %s memory_limit: %w", domainPHPVersion, err)
+		}
+	}
+	if err := validatePrestaShopMemoryLimit(memoryValue, "PHP-FPM "+domainPHPVersion); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validatePrestaShopFPMModules ensures the actual PHP-FPM binary loads every
+// extension required by the pinned PrestaShop distribution.
+func validatePrestaShopFPMModules(modules map[string]bool, version string) error {
+	var missing []string
+	for _, ext := range prestashopRequiredPHPExtensions {
+		if !modules[strings.ToLower(ext)] {
+			missing = append(missing, ext)
+		}
+	}
+	if len(missing) != 0 {
+		return fmt.Errorf("PrestaShop %s is missing required extensions in PHP-FPM %s: %s", prestashopVersion, version, strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+var prestashopPoolMemoryDirectiveRE = regexp.MustCompile(`^\\s*php(_admin)?_value\\[memory_limit\\]\\s*=\\s*([^;\\s]+)`)
+
+// prestashopPoolMemoryLimit returns the effective memory_limit directive from
+// the rendered pool file. php_admin_value takes precedence over php_value,
+// regardless of their relative line positions.
+func prestashopPoolMemoryLimit(config string) (string, bool) {
+	phpValue, adminValue := "", ""
+	for _, line := range strings.Split(config, "\\n") {
+		line = strings.TrimSpace(line)
+		match := prestashopPoolMemoryDirectiveRE.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		if match[1] == "_admin" {
+			adminValue = match[2]
+		} else {
+			phpValue = match[2]
+		}
+	}
+	if adminValue != "" {
+		return adminValue, true
+	}
+	if phpValue != "" {
+		return phpValue, true
+	}
+	return "", false
+}
+
+// readPrestaShopFPMIniMemoryLimit reads the FPM php.ini plus the version's FPM
+// conf.d and pool-specific extension scan dir when the rendered pool does not
+// override memory_limit.
+func readPrestaShopFPMIniMemoryLimit(ctx context.Context, version, slug string) (string, error) {
+	script := "echo (string) ini_get('memory_limit');"
+	cmd := execCommandContext(ctx, "php"+version, "-c", filepath.Join("/etc/php", version, "fpm", "php.ini"), "-r", script)
+	cmd.Env = append(cmd.Environ(), phpEffectiveEnv(version, slug))
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("php %s FPM ini probe failed: %w", version, err)
+	}
+	value := strings.TrimSpace(string(out))
+	if value == "" {
+		return "", fmt.Errorf("php %s FPM ini probe returned an empty memory_limit", version)
+	}
+	return value, nil
+}
+
+// parsePrestaShopMemoryLimit converts PHP's K/M/G memory notation to bytes.
+// -1 is PHP's unlimited setting. Values are decimal-free, matching PHP ini sizes.
+func parsePrestaShopMemoryLimit(value string) (int64, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "-1" {
+		return -1, nil
+	}
+	if value == "" {
+		return 0, fmt.Errorf("memory_limit is empty")
+	}
+	multiplier := int64(1)
+	last := value[len(value)-1]
+	switch last {
+	case 'k':
+		multiplier = 1024
+		value = value[:len(value)-1]
+	case 'm':
+		multiplier = 1024 * 1024
+		value = value[:len(value)-1]
+	case 'g':
+		multiplier = 1024 * 1024 * 1024
+		value = value[:len(value)-1]
+	}
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || n < 0 || n > (int64(^uint64(0)>>1))/multiplier {
+		return 0, fmt.Errorf("invalid PHP memory_limit %q", value)
+	}
+	return n * multiplier, nil
+}
+
+func validatePrestaShopMemoryLimit(value, runtime string) error {
+	bytes, err := parsePrestaShopMemoryLimit(value)
+	if err != nil {
+		return fmt.Errorf("cannot validate PrestaShop %s memory_limit for %s: %w", prestashopVersion, runtime, err)
+	}
+	if bytes != -1 && bytes < prestashopMinimumPHPMemory {
+		return fmt.Errorf("PrestaShop %s requires memory_limit of at least 512M for %s; configured value is %s", prestashopVersion, runtime, value)
+	}
+	return nil
 }
 
 func computePrestaShopInstallPath(docroot, subdirectory string) (string, error) {
@@ -417,7 +555,7 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 	if _, _, err := parsePrestaShopSiteURL(req.SiteURL); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
-	if err := preflightPrestaShopPHP(ctx, req.OSUser, req.PHPVersion); err != nil {
+	if err := preflightPrestaShopPHP(ctx, req.OSUser, req.PHPVersion, req.PoolSlug); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
 
