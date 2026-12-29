@@ -52,9 +52,10 @@ type prestashopInstallResp struct {
 // both layers, and invokes the CLI installer as the hosting tenant.
 const (
 	// PrestaShop 9.2.2 is the current tested Classic distribution.
-	prestashopVersion          = "9.2.2"
-	prestashopDistributionTag  = "9.2.2-7.0"
-	prestashopMinimumPHPMemory = int64(512 * 1024 * 1024)
+	prestashopVersion             = "9.2.2"
+	prestashopDistributionTag     = "9.2.2-7.0"
+	prestashopMinimumPHPMemory    = int64(512 * 1024 * 1024)
+	prestashopMaximumArchiveBytes = int64(256 * 1024 * 1024)
 )
 
 var prestashopOuterZipURL = "https://assets.prestashop3.com/dst/edition/corporate/" +
@@ -191,8 +192,12 @@ func downloadPrestaShopZip(ctx context.Context, dest string) error {
 		return fmt.Errorf("create %s: %w", dest, err)
 	}
 	defer out.Close()
-	if _, err := io.Copy(out, resp.Body); err != nil {
+	written, err := io.Copy(out, io.LimitReader(resp.Body, prestashopMaximumArchiveBytes+1))
+	if err != nil {
 		return fmt.Errorf("write %s: %w", dest, err)
+	}
+	if written > prestashopMaximumArchiveBytes {
+		return fmt.Errorf("official PrestaShop archive exceeds the %d MiB safety limit", prestashopMaximumArchiveBytes/(1024*1024))
 	}
 	return nil
 }
@@ -401,15 +406,6 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
 
-	if req.Subdirectory != "" {
-		mkdirCmd := buildSystemdRunCmd(ctx, req.OSUser, "mkdir", "-p", installPath)
-		if out, err := runBoundedOutput(mkdirCmd, 0); err != nil {
-			return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: fmt.Sprintf("mkdir %s: %v (output: %s)", installPath, err, truncateStr(string(out), 256))}
-		}
-	}
-
-	removePlaceholderIndex(ctx, installPath)
-
 	tmpDir, err := stagingMkdirTemp("prestashop-")
 	if err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: fmt.Sprintf("staging mktemp: %v", err)}
@@ -437,9 +433,29 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: fmt.Sprintf("chown staging: %v", err)}
 	}
 
+	// Do not touch the site's document root until the official package has
+	// downloaded, passed its pinned SHA-256 check, and both ZIP layers have
+	// extracted successfully into the private staging directory. This keeps
+	// the domain placeholder intact when CDN/network/archive failures occur.
+	if err := assertSafeInstallRoot(installPath); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
+	}
+	if req.Subdirectory != "" {
+		mkdirCmd := buildSystemdRunCmd(ctx, req.OSUser, "mkdir", "-p", installPath)
+		if out, err := runBoundedOutput(mkdirCmd, 0); err != nil {
+			return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: fmt.Sprintf("mkdir %s: %v (output: %s)", installPath, err, truncateStr(string(out), 256))}
+		}
+	}
+	if err := assertSafeInstallRoot(installPath); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
+	}
 	if err := extractPrestaShopZip(ctx, req.OSUser, zipPath, installPath, stagingDir); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: err.Error()}
 	}
+
+	// Remove the domain placeholder only after all package files have been
+	// copied successfully; a failed copy or archive extraction keeps it live.
+	removePlaceholderIndex(ctx, installPath)
 
 	// PrestaShop's installer wants 15-min budget on slower hosts —
 	// the catalog seeding + sample image import is the long pole.
