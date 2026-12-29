@@ -18,6 +18,7 @@ var PrestaShop = App{
 	DefaultSubdirectory:  "shop",
 	RequiresDB:           true,
 	SupportedPHPVersions: []string{"8.1", "8.2", "8.3", "8.4", "8.5"},
+	InstallNotice:        "Requires PHP 8.1–8.5 (PHP 8.5 recommended), the listed PHP extensions, allow_url_fopen=On, and memory_limit of at least 512M for both CLI and the domain PHP-FPM pool.",
 	AgentInstallCmd:      "app.install",
 	AgentDeleteCmd:       "app.delete",
 	AgentCloneCmd:        "",
