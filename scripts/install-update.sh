@@ -98,8 +98,17 @@ do
   if [ -e "/$p" ] || [ -L "/$p" ]; then printf '%s\n' "$p" >> "$CONFIG_LIST"; fi
 done
 tar -czpf "$BACKUP/configs.tar.gz" -C / -T "$CONFIG_LIST"
-for p in var/lib/yakoupanel-panel var/lib/yakoupanel-agent opt/yakou-apps/traccar; do
-  if [ -e "/$p" ] || [ -L "/$p" ]; then printf '%s\\n' "$p"; fi
+# Preserve application and mail stores as well as panel runtime state.
+# Stalwart's RocksDB store is the actual mailbox data, not just configuration.
+for p in \
+  var/lib/yakoupanel-panel \
+  var/lib/yakoupanel-agent \
+  var/lib/yakoupanel \
+  var/lib/stalwart \
+  var/lib/yakoupanel-stalwart-migrate \
+  opt/yakou-apps/traccar
+do
+  if [ -e "/$p" ] || [ -L "/$p" ]; then printf '%s\n' "$p"; fi
 done > "$BACKUP/data-paths.txt"
 if [ -s "$BACKUP/data-paths.txt" ]; then
   tar -czpf "$BACKUP/runtime-data.tar.gz" -C / -T "$BACKUP/data-paths.txt"
@@ -191,8 +200,8 @@ YAKOUPANEL_GO_ROOT="$GO_ROOT" \
 
 log "فحص الإصدار والخدمات"
 VERSION_OUTPUT="$("$PANEL_BIN" version)"
-printf '%s\\n' "$VERSION_OUTPUT"
-printf '%s\\n' "$VERSION_OUTPUT" | grep -Fq "$SOURCE_SHA" || die "الباينري الجديد لا يعلن Commit المصدر المتوقع."
+printf '%s\n' "$VERSION_OUTPUT"
+printf '%s\n' "$VERSION_OUTPUT" | grep -Fq "$SOURCE_SHA" || die "الباينري الجديد لا يعلن Commit المصدر المتوقع."
 for unit in \
   yakoupanel-panel.service \
   yakoupanel-agent.service \
@@ -211,9 +220,9 @@ done
 nginx -t
 if [ -s /opt/yakou-apps/traccar/compose.json ] && command -v docker >/dev/null 2>&1; then
   GPS_SERVICES="$(docker compose -f /opt/yakou-apps/traccar/compose.json ps --status running --services 2>/dev/null || true)"
-  printf '%s\\n' "$GPS_SERVICES"
-  printf '%s\\n' "$GPS_SERVICES" | grep -qx app || die "تطبيق YakouGPS/Traccar ليس نشطًا."
-  printf '%s\\n' "$GPS_SERVICES" | grep -qx db || die "قاعدة بيانات YakouGPS/Traccar ليست نشطة."
+  printf '%s\n' "$GPS_SERVICES"
+  printf '%s\n' "$GPS_SERVICES" | grep -qx app || die "تطبيق YakouGPS/Traccar ليس نشطًا."
+  printf '%s\n' "$GPS_SERVICES" | grep -qx db || die "قاعدة بيانات YakouGPS/Traccar ليست نشطة."
 fi
 echo
 echo "=============================================================="
