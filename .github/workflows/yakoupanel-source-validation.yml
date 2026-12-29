@@ -14,20 +14,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate-release-source:
-    name: Verify and build modified YakouPanel source
+  validate-source:
+    name: Build and test modified YakouPanel source
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
-      - name: Checkout engineering branch
+      - name: Check out engineering branch
         uses: actions/checkout@v4
 
       - name: Install archive tools
+        shell: bash
         run: |
+          set -Eeuo pipefail
           sudo apt-get update
           sudo apt-get install -y unzip
 
-      - name: Extract and verify the immutable RC1 source bundle
+      - name: Verify the immutable published RC1 bundle
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -42,7 +44,7 @@ jobs:
           (cd "$PACKAGE" && sha256sum -c SHA256SUMS)
           echo "YAKOU_PACKAGE=$PACKAGE" >> "$GITHUB_ENV"
 
-      - name: Reassemble source parts and prove they match the published archive
+      - name: Verify the source archive materialized in GitHub
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -50,72 +52,51 @@ jobs:
             "$YAKOU_PACKAGE/source.tar.gz" \
             "$RUNNER_TEMP/reconstructed-source.tar.gz"
           cmp -s "$RUNNER_TEMP/reconstructed-source.tar.gz" "$YAKOU_PACKAGE/source.tar.gz"
+          echo "The GitHub source parts match the original published source archive."
 
-      - name: Validate the published source archive
+      - name: Build an immutable archive from the current engineering tree
         shell: bash
         run: |
           set -Eeuo pipefail
-          python3 - "$YAKOU_PACKAGE/source.tar.gz" <<'PY'
-          import pathlib, sys, tarfile, posixpath
-          with tarfile.open(sys.argv[1], "r:gz") as tf:
-              members = tf.getmembers()
-              if not members:
-                  raise SystemExit("source archive is empty")
-              for m in members:
-                  p = pathlib.PurePosixPath(m.name)
-                  if p.is_absolute() or ".." in p.parts:
-                      raise SystemExit(f"unsafe archive path: {m.name!r}")
-                  if m.issym() or m.islnk():
-                      if m.linkname.startswith("/"):
-                          raise SystemExit(f"absolute archive link: {m.name!r}")
-                      target = posixpath.normpath(posixpath.join(posixpath.dirname(m.name), m.linkname))
-                      if target == ".." or target.startswith("../"):
-                          raise SystemExit(f"archive link escapes root: {m.name!r} -> {m.linkname!r}")
-              print(f"Validated {len(members)} published source entries")
-          PY
-
-      - name: Package the current engineering source tree
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          # Build-check.sh extracts source.tar.gz, so point it at the modified
-          # core-source tree rather than the untouched RC1 source snapshot.
+          # Use the modified source tree, not the original RC1 code snapshot.
           tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
             -cf - -C core-source . | gzip -n > "$YAKOU_PACKAGE/source.tar.gz"
+
           python3 - "$YAKOU_PACKAGE/SHA256SUMS" "$YAKOU_PACKAGE/source.tar.gz" <<'PY'
           import hashlib, pathlib, sys
           manifest = pathlib.Path(sys.argv[1])
           archive = pathlib.Path(sys.argv[2])
           digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-          lines = manifest.read_text().splitlines()
           output = []
           replaced = 0
-          for line in lines:
+          for line in manifest.read_text().splitlines():
               if line.endswith("  source.tar.gz"):
                   output.append(f"{digest}  source.tar.gz")
                   replaced += 1
               else:
                   output.append(line)
           if replaced != 1:
-              raise SystemExit(f"expected one source.tar.gz checksum row, got {replaced}")
+              raise SystemExit(f"expected one source.tar.gz row, got {replaced}")
           manifest.write_text("\n".join(output) + "\n")
           PY
+
           cd "$YAKOU_PACKAGE"
           sha256sum -c SHA256SUMS
           gzip -t source.tar.gz
-          tar -tzf source.tar.gz > /dev/null
+          tar -tzf source.tar.gz >/dev/null
 
-      - name: Set up pinned Go toolchain
+      - name: Set up Go 1.27.3
         uses: actions/setup-go@v5
         with:
           go-version: '1.27.3'
 
-      - name: Set up Node.js
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
       - name: Record build environment
+        shell: bash
         run: |
           go version
           node --version
@@ -123,7 +104,7 @@ jobs:
           df -h "$HOME" "$RUNNER_TEMP"
           df -i "$HOME" "$RUNNER_TEMP"
 
-      - name: Run the full YakouPanel build and existing release tests
+      - name: Run full backend/frontend build and release checks
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -132,59 +113,25 @@ jobs:
           cd "$YAKOU_PACKAGE"
           bash build-check.sh --full
 
-      - name: Run new PrestaShop PHP compatibility tests
+      - name: Run PrestaShop and application compatibility tests against the modified source
         shell: bash
         run: |
           set -Eeuo pipefail
           export GOTOOLCHAIN=local
           export GOFLAGS='-p=2 -mod=readonly'
+
           SOURCE_DIR="$(find "$HOME/yakou-build-tmp" -type d -path '*/src/panel-agent/internal/commands' -print -quit | sed 's#/panel-agent/internal/commands$##')"
-          [[ -n "$SOURCE_DIR" && -d "$SOURCE_DIR/panel-api/internal/apps" ]] || {
-            echo "Could not locate the extracted source workspace" >&2
+          [[ -n "$SOURCE_DIR" && -d "$SOURCE_DIR/panel-api/internal/apps" && -d "$SOURCE_DIR/panel-api/internal/api" ]] || {
+            echo "Could not locate the extracted Go source workspace" >&2
             exit 1
           }
+
           cd "$SOURCE_DIR"
-          go test ./panel-agent/internal/commands -run '^(TestIsPrestaShopPHPVersionSupported|TestValidatePrestaShopPHPInfo_|TestValidatePrestaShopPHPInfoForVersionRequiresExactDomainRuntime)
+          go test ./panel-agent/internal/commands -run '^(TestIsPrestaShopPHPVersionSupported|TestValidatePrestaShopPHPInfo|TestValidatePrestaShopPHPInfoForVersionRequiresExactDomainRuntime|TestValidatePrestaShopZipArchive|TestParsePrestaShopSiteURL|TestVerifyPrestaShopInstallResult|TestAssertSafeInstallRoot)' -count=1
+          go test ./panel-api/internal/apps -run '^TestRegisterDefaults_RegistersPrestaShopPHPCompatibility$' -count=1
+          go test ./panel-api/internal/api -run '^TestResolveApplicationPHPVersion$' -count=1
 
-      - name: Preserve validation logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: yakoupanel-source-validation-logs
-          path: |
-            ~/yakou-build-tmp/**/*.log
-            ~/yakou-npm-cache/_logs/*.log
-          if-no-files-found: ignore
-          retention-days: 14
- -count=1
-          go test ./panel-api/internal/apps -run '^TestRegisterDefaults_RegistersPrestaShopPHPCompatibility
-
-      - name: Preserve validation logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: yakoupanel-source-validation-logs
-          path: |
-            ~/yakou-build-tmp/**/*.log
-            ~/yakou-npm-cache/_logs/*.log
-          if-no-files-found: ignore
-          retention-days: 14
- -count=1
-          go test ./panel-api/internal/api -run '^TestResolveApplicationPHPVersion
-
-      - name: Preserve validation logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: yakoupanel-source-validation-logs
-          path: |
-            ~/yakou-build-tmp/**/*.log
-            ~/yakou-npm-cache/_logs/*.log
-          if-no-files-found: ignore
-          retention-days: 14
- -count=1
-
-      - name: Preserve validation logs
+      - name: Preserve build and test logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
