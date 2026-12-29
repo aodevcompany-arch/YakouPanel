@@ -51,23 +51,112 @@ type prestashopInstallResp struct {
 // an Install_PrestaShop.html landing — that's the upstream packaging
 // choice, not a wrapper convenience. The agent unzips both layers
 // before running the CLI installer.
-const prestashopVersion = "8.2.0"
-
-var prestashopOuterZipURL = fmt.Sprintf(
-	"https://github.com/PrestaShop/PrestaShop/releases/download/%s/prestashop_%s.zip",
-	prestashopVersion, prestashopVersion,
+const (
+	// PrestaShop 9.2.2 is the current tested Classic distribution.
+	prestashopVersion          = "9.2.2"
+	prestashopDistributionTag  = "9.2.2-7.0"
+	prestashopMinimumPHPMemory = int64(512 * 1024 * 1024)
 )
 
-// prestashopOuterZipSHA256 is the SHA-256 of the outer zip at
-// prestashopOuterZipURL as of the install-time pin. Empty value
-// disables the integrity check (DEV ONLY).
-const prestashopOuterZipSHA256 = "d512d05ffa30dcde9819b6a867694fa24b447ae32acaded6cce9d19472bc9cd1"
+var prestashopOuterZipURL = "https://assets.prestashop3.com/dst/edition/corporate/" +
+	prestashopDistributionTag + "/prestashop_edition_classic_version_" +
+	prestashopDistributionTag + ".zip?source=yakoupanel"
+
+// SHA-256 of the official PrestaShop Classic 9.2.2-7.0 archive.
+// It was downloaded and structurally validated in the YakouPanel CI workflow.
+const prestashopOuterZipSHA256 = "05bc1506ff79b280ee25c4f30e995521354d865042054ebb64235b916fc9ba6b"
+
+// PrestaShop 9.2 supports PHP 8.1–8.5. The installer checks this in the
+// tenant's pinned CLI runtime before touching the destination document root.
+var prestashopSupportedPHPVersions = []string{"8.1", "8.2", "8.3", "8.4", "8.5"}
+
+var prestashopRequiredPHPExtensions = []string{
+	"curl", "dom", "fileinfo", "gd", "iconv", "intl", "json",
+	"mbstring", "openssl", "pdo", "pdo_mysql", "simplexml", "zip",
+}
 
 // prestashopCountryPattern matches the two-letter ISO 3166-1 country
 // codes PrestaShop's installer accepts (lowercase).
 var prestashopCountryPattern = regexp.MustCompile(`^[a-z]{2}$`)
 
 var prestashopLanguagePattern = regexp.MustCompile(`^[a-z]{2,3}(-[a-z0-9]{1,8})?$`)
+
+type prestashopPHPInfo struct {
+	Version         string   `json:"version"`
+	Extensions      []string `json:"extensions"`
+	AllowURLFopen   bool     `json:"allow_url_fopen"`
+	MemoryLimitBytes int64   `json:"memory_limit_bytes"`
+}
+
+const prestashopPHPProbeScript = `$limit = trim((string) ini_get('memory_limit'));
+$bytes = -1;
+if ($limit !== '' && $limit !== '-1') {
+    $unit = strtolower(substr($limit, -1));
+    $number = (float) $limit;
+    if ($unit === 'g') { $number *= 1024 * 1024 * 1024; }
+    elseif ($unit === 'm') { $number *= 1024 * 1024; }
+    elseif ($unit === 'k') { $number *= 1024; }
+    $bytes = (int) $number;
+}
+echo json_encode([
+    'version' => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
+    'extensions' => array_map('strtolower', get_loaded_extensions()),
+    'allow_url_fopen' => filter_var((string) ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN),
+    'memory_limit_bytes' => $bytes,
+], JSON_UNESCAPED_SLASHES);
+`
+
+func isPrestaShopPHPVersionSupported(version string) bool {
+	for _, supported := range prestashopSupportedPHPVersions {
+		if version == supported {
+			return true
+		}
+	}
+	return false
+}
+
+func validatePrestaShopPHPInfo(info prestashopPHPInfo) error {
+	if !isPrestaShopPHPVersionSupported(info.Version) {
+		return fmt.Errorf("PrestaShop %s requires PHP 8.1–8.5; this hosting account's CLI runtime is PHP %s", prestashopVersion, info.Version)
+	}
+
+	loaded := make(map[string]bool, len(info.Extensions))
+	for _, ext := range info.Extensions {
+		loaded[strings.ToLower(ext)] = true
+	}
+	var missing []string
+	for _, ext := range prestashopRequiredPHPExtensions {
+		if !loaded[ext] {
+			missing = append(missing, ext)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("PrestaShop %s is missing required PHP extensions for CLI PHP %s: %s", prestashopVersion, info.Version, strings.Join(missing, ", "))
+	}
+	if !info.AllowURLFopen {
+		return fmt.Errorf("PrestaShop %s requires allow_url_fopen=On for the hosting account's CLI PHP %s", prestashopVersion, info.Version)
+	}
+	if info.MemoryLimitBytes != -1 && info.MemoryLimitBytes < prestashopMinimumPHPMemory {
+		return fmt.Errorf("PrestaShop %s requires PHP memory_limit of at least 512M; CLI PHP %s currently has %d bytes", prestashopVersion, info.Version, info.MemoryLimitBytes)
+	}
+	return nil
+}
+
+// preflightPrestaShopPHP runs under the tenant's pinned CLI PHP binary. This
+// catches CLI/FPM version drift, missing extensions, and restrictive ini
+// settings before the installer writes anything into the site's document root.
+func preflightPrestaShopPHP(ctx context.Context, osUser string) error {
+	cmd := buildSystemdRunCmd(ctx, osUser, phpCLIFor(osUser), "-r", prestashopPHPProbeScript)
+	out, err := runBoundedOutput(cmd, 0)
+	if err != nil {
+		return fmt.Errorf("probe tenant PHP CLI: %w (output: %s)", err, truncateStr(string(out), 512))
+	}
+	var info prestashopPHPInfo
+	if err := json.Unmarshal(bytes.TrimSpace(out), &info); err != nil {
+		return fmt.Errorf("parse tenant PHP CLI probe: %w (output: %s)", err, truncateStr(string(out), 512))
+	}
+	return validatePrestaShopPHPInfo(info)
+}
 
 func computePrestaShopInstallPath(docroot, subdirectory string) (string, error) {
 	if subdirectory == "" {
@@ -295,6 +384,9 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 		}
 	}
 	if err := validateDocrootPath(req.OSUser, req.Docroot); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
+	}
+	if err := preflightPrestaShopPHP(ctx, req.OSUser); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
 
