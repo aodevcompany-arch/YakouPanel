@@ -24,7 +24,8 @@ import (
 // canonicalRepoURL is the source of truth for the checkout. It matches
 // install.sh's REPO_URL default. A re-clone uses this constant, not the origin
 // URL recorded in an existing .git.
-const canonicalRepoURL = "https://github.com/shukiv/jabali-panel.git"
+const canonicalRepoURL = "https://github.com/aodevcompany-arch/YakouPanel.git"
+const canonicalRepoBranch = "yakoupanel-core-source"
 
 // goBuildHome holds the Go build and module caches for root builds. It sits
 // outside the checkout so that nothing the service user writes feeds a root
@@ -62,7 +63,7 @@ func gitOwnerWrong(owner string) bool { return owner != "root" }
 // the canonical URL. Both the update path and repair use them, through
 // recloneAtBuild.
 func recloneArgs(dst string) []string {
-	return []string{"clone", "--branch", "main", canonicalRepoURL, dst}
+	return []string{"clone", "--branch", canonicalRepoBranch, canonicalRepoURL, dst}
 }
 
 var fullCommitRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -70,7 +71,7 @@ var fullCommitRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // recloneAtBuild re-creates the checkout at dst and puts it on the commit this
 // binary was built from (api.Commit, set at link time by every build path).
 //
-// A fresh clone lands on main's tip, and `yakoupanel update` reads HEAD as the
+// A fresh clone lands on the YakouPanel source branch tip, and `yakoupanel update` reads HEAD as the
 // build the server runs: a stable server whose checkout was re-cloned took
 // main's tip for its own build, kept it as "newer than stable", and built and
 // migrated main.
