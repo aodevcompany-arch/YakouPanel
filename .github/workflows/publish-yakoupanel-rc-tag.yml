@@ -27,6 +27,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.tag }}
+          ENGINEERING_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -68,10 +69,6 @@ jobs:
               raise SystemExit(f"Release verification is not successful for {expected}: {status}")
           print("Verified engineering commit:", expected)
           PY
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ENGINEERING_SHA: ${{ github.sha }}
-
       - name: Tag exact source-branch commit
         env:
           TAG: ${{ inputs.tag }}
