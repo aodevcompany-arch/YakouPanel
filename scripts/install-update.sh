@@ -21,7 +21,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "الأداة المطلوبة �
 TAG="${1:-}"
 [ "$TAG" = "$EXPECTED_TAG" ] || die "وسم المصدر غير صحيح. المطلوب: $EXPECTED_TAG"
 
-for cmd in git tar gzip sha256sum python3 npm node mariadb mariadb-dump systemctl flock df awk; do need "$cmd"; done
+for cmd in git tar gzip sha256sum python3 npm node mariadb mariadb-dump systemctl flock df awk curl; do need "$cmd"; done
 [ -x "$PANEL_BIN" ] || die "لم أجد YakouPanel في $PANEL_BIN."
 [ -d "$SOURCE_DIR/.git" ] || die "مجلد مصدر YakouPanel غير موجود: $SOURCE_DIR."
 [ ! -L "$SOURCE_DIR" ] || die "مجلد المصدر رابط رمزي؛ تم إيقاف العملية."
@@ -263,6 +263,18 @@ do
   fi
 done
 nginx -t
+
+log "فحص استجابة API عبر Unix socket"
+HEALTH_JSON="$(curl -fsS -m 15 --unix-socket /run/yakoupanel-panel/api.sock http://panel/health)" \
+  || die "YakouPanel API لم يستجب على /run/yakoupanel-panel/api.sock."
+printf '%s\n' "$HEALTH_JSON" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+if data.get("status") != "ok" or not data.get("version"):
+    raise SystemExit("API health payload is invalid: " + repr(data))
+print("API healthy; version=" + str(data["version"]))
+' || die "فشل فحص صحة YakouPanel API."
+
 if [ -s /opt/yakou-apps/traccar/compose.json ] && command -v docker >/dev/null 2>&1; then
   GPS_SERVICES="$(docker compose -f /opt/yakou-apps/traccar/compose.json ps --status running --services 2>/dev/null || true)"
   printf '%s\n' "$GPS_SERVICES"
