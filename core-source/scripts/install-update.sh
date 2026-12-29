@@ -31,7 +31,8 @@ for cmd in git tar gzip sha256sum python3 npm node mariadb mariadb-dump systemct
 # published release whose tarball has been signed by the offline release key.
 # Never convert a stable production host into an unsigned source-build target.
 RELEASE_CHANNEL="$(mariadb --no-defaults --protocol=socket --batch --skip-column-names \
-  yakoupanel_panel -e "SELECT release_channel FROM server_settings WHERE id=1;" 2>/dev/null | tr -d '\r')"
+  yakoupanel_panel -e "SELECT release_channel FROM server_settings WHERE id=1;" 2>/dev/null | tr -d '\r')" \
+  || die "تعذر قراءة قناة تحديث YakouPanel من قاعدة البيانات؛ تم إيقاف التحديث بأمان."
 [ "$RELEASE_CHANNEL" = "development" ] || die "هذا إصدار RC غير موقّع ومخصص لقناة development فقط. القناة الحالية: ${RELEASE_CHANNEL:-غير معروفة}. القناة stable تتطلب إصدارًا موقعًا بمفتاح YakouPanel الرسمي؛ لم يتم تغيير أي شيء."
 
 . /etc/os-release
