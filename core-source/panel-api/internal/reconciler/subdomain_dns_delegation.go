@@ -48,7 +48,7 @@ func (r *Reconciler) reconcileSubdomainDelegations(
 	domainIDs := make([]string, 0, len(children))
 	for i := range children {
 		child := children[i]
-		if child.DNSDisabled || ownershipPending(&child) || !isDirectSubdomainName(child.Name, parent.Name) {
+		if child.DNSDisabled || ownershipPending(&child) || !isDirectSubdomainName(child.Name, parent.Name) || !subdomainDelegationAllowed(parent, &child) {
 			continue
 		}
 		direct = append(direct, child)
@@ -155,6 +155,17 @@ func (r *Reconciler) reconcileSubdomainDelegations(
 		return nil, fmt.Errorf("reload DNS records for %s after delegation reconcile: %w", parent.Name, err)
 	}
 	return updated, nil
+}
+
+
+// subdomainDelegationAllowed prevents the DNS reconciler from publishing
+// a cross-tenant child delegation unless the verified parent owner explicitly
+// enabled the same delegation policy enforced by domainops at domain creation.
+func subdomainDelegationAllowed(parent, child *models.Domain) bool {
+	if parent == nil || child == nil {
+		return false
+	}
+	return parent.UserID == child.UserID || parent.AllowSubdomainDelegation
 }
 
 func desiredSubdomainDelegationRecords(
