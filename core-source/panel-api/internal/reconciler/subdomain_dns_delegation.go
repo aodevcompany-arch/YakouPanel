@@ -110,10 +110,6 @@ func (r *Reconciler) reconcileSubdomainDelegations(
 		old.TTL = target.TTL
 		old.Priority = 0
 		old.IsEnabled = true
-		if old.TTL != target.TTL || old.Priority != 0 || !old.IsEnabled || !old.Managed {
-			// The assignments above normalize these fields; compare against
-			// the source values before persisting below.
-		}
 		// Use an explicit comparison against the original row. (The copy is
 		// retained in existing, so it is safe to compare with old values by
 		// reloading from the slice.)
@@ -212,6 +208,9 @@ func desiredSubdomainDelegationRecords(
 	now := time.Now().UTC()
 	out := make([]models.DNSRecord, 0, len(children)*len(nsNames))
 	for _, child := range children {
+		if child.DNSDisabled || ownershipPending(&child) {
+			continue
+		}
 		name := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(child.Name), "."))
 		suffix := "." + parent
 		if !strings.HasSuffix(name, suffix) {
