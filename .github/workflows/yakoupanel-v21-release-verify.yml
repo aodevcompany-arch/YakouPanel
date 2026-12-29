@@ -101,6 +101,10 @@ jobs:
           cd core-source
           export GOTOOLCHAIN=local
           export GOFLAGS="-p=2 -mod=readonly"
+          cd panel-ui
+          npm ci --ignore-scripts --no-audit --no-fund
+          NODE_OPTIONS="--max-old-space-size=2048" npm run build
+          cd ..
           go build -trimpath -o "$RUNNER_TEMP/yakoupanel-panel" ./panel-api/cmd/server
           go build -trimpath -o "$RUNNER_TEMP/yakoupanel-agent" ./panel-agent/cmd/yakoupanel-agent
           test -s "$RUNNER_TEMP/yakoupanel-panel"
