@@ -115,7 +115,7 @@ func TestPickAssetURL(t *testing.T) {
 
 func TestFetchLatestMainSHA(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/branches/main") {
+		if !strings.HasSuffix(r.URL.Path, "/branches/yakoupanel-core-source") {
 			http.NotFound(w, r)
 			return
 		}
