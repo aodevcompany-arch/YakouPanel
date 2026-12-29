@@ -28,6 +28,12 @@ var dnsNameIDNA = idna.New(
 )
 
 // Record is the wire shape the agent expects in dns.zone.upsert.
+// ManagedBySubdomainDelegation marks generated NS records that delegate a
+// child DNS zone from its panel-hosted parent zone. These NS rows are managed
+// (read-only to tenants) but must be compiled as ordinary in-zone delegation
+// records; other managed NS rows remain synthesized by SystemRecords.
+const ManagedBySubdomainDelegation = "subdomain"
+
 type Record struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
@@ -112,8 +118,9 @@ func Compile(zone *models.DNSZone, records []models.DNSRecord, srv *models.Serve
 		if r.Type == "SOA" {
 			continue // We own SOA.
 		}
-		if r.Type == "NS" && r.Managed {
-			continue // Managed NS — regenerated above.
+		if r.Type == "NS" && r.Managed &&
+			(r.ManagedBy == nil || *r.ManagedBy != ManagedBySubdomainDelegation) {
+			continue // Apex/system-managed NS are regenerated above; child delegations are real zone records.
 		}
 		name, ok := NormalizeName(expandName(r.Name, zoneName))
 		if !ok {
