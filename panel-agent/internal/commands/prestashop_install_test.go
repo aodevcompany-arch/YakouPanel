@@ -280,7 +280,7 @@ func TestParsePrestaShopMemoryLimit(t *testing.T) {
 			t.Errorf("parsePrestaShopMemoryLimit(%q) = (%d, %v), want (%d, nil)", value, got, err, want)
 		}
 	}
-	for _, value := range []string{"", "0M", "-2M", "512MB", "999999999999999999999G", "abc"} {
+	for _, value := range []string{"", "-2M", "512MB", "999999999999999999999G", "abc"} {
 		if _, err := parsePrestaShopMemoryLimit(value); err == nil {
 			t.Errorf("parsePrestaShopMemoryLimit(%q) unexpectedly succeeded", value)
 		}
@@ -296,5 +296,8 @@ func TestValidatePrestaShopMemoryLimit(t *testing.T) {
 	}
 	if err := validatePrestaShopMemoryLimit("256M", "PHP-FPM 8.5"); err == nil || !strings.Contains(err.Error(), "at least 512M") {
 		t.Fatalf("low FPM memory limit error = %v", err)
+	}
+	if err := validatePrestaShopMemoryLimit("0M", "PHP-FPM 8.5"); err == nil {
+		t.Fatal("zero FPM memory limit must be rejected")
 	}
 }
