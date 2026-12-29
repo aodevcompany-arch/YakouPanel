@@ -422,7 +422,17 @@ chmod 0750 "$WR"`)
 			if err := gitRun(repoDir, "fetch", "origin", canonicalRepoBranch); err != nil {
 				return fmt.Errorf("fetch YakouPanel source branch %s: %w", canonicalRepoBranch, err)
 			}
-			resetRef, followStable := updateBaseRef(channel, channelErr)
+			resetRef, followStable, refErr := updateTargetRef(
+				channel, channelErr, os.Getenv("YAKOUPANEL_UPDATE_TARGET_SHA"))
+			if refErr != nil {
+				return refErr
+			}
+			if pinnedSHA := strings.TrimSpace(os.Getenv("YAKOUPANEL_UPDATE_TARGET_SHA")); pinnedSHA != "" {
+				if _, err := gitOut(repoDir, "cat-file", "-e", resetRef+"^{commit}"); err != nil {
+					return fmt.Errorf("pinned YakouPanel update commit %s is not present in the verified checkout: %w", resetRef, err)
+				}
+				fmt.Printf("  update target: pinned to verified bootstrap commit %s\\n", shortSHA7(resetRef))
+			}
 			if followStable {
 				// Fetched separately from main: the `stable` tag is absent on
 				// origin until the first promote, so a combined fetch would
