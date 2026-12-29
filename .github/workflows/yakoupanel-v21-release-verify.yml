@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: yakoupanel-v21-release-candidate
@@ -142,6 +142,56 @@ jobs:
           set -Eeuo pipefail
           cd "$PACKAGE"
           bash build-check.sh --full
+
+      - name: Publish guarded RC tag and updater checksum
+        if: success() && contains(github.event.head_commit.message, '[publish-v2.1-rc1]')
+        shell: bash
+        env:
+          RELEASE_TAG: v2.1.0-rc1
+        run: |
+          set -Eeuo pipefail
+          git config user.name "YakouPanel Release Bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Wait for the source-mirror workflow to publish this exact
+          # engineering commit. Never tag a stale source snapshot.
+          SOURCE_SHA=""
+          for attempt in $(seq 1 90); do
+            git fetch origin yakoupanel-core-source
+            SOURCE_SHA="$(git rev-parse refs/remotes/origin/yakoupanel-core-source)"
+            SOURCE_MESSAGE="$(git log -1 --format=%s "$SOURCE_SHA")"
+            if [[ "$SOURCE_MESSAGE" == "source: sync YakouPanel core source from $GITHUB_SHA" ]]; then
+              break
+            fi
+            SOURCE_SHA=""
+            sleep 5
+          done
+          [[ -n "$SOURCE_SHA" ]] || {
+            echo "Timed out waiting for the matching YakouPanel source mirror."
+            exit 1
+          }
+          git cat-file -e "$SOURCE_SHA:scripts/install-update.sh"
+
+          # Add a SHA-256 sidecar to the exact updater script before tagging.
+          WORKTREE="$RUNNER_TEMP/yakoupanel-rc-source"
+          git worktree add --detach "$WORKTREE" "$SOURCE_SHA"
+          (
+            cd "$WORKTREE"
+            sha256sum scripts/install-update.sh > scripts/install-update.sh.sha256
+            git add scripts/install-update.sh.sha256
+            git commit -m "release: add updater SHA-256 for $RELEASE_TAG"
+            git push origin HEAD:refs/heads/yakoupanel-core-source
+          )
+          git fetch origin yakoupanel-core-source
+          RELEASE_SHA="$(git rev-parse refs/remotes/origin/yakoupanel-core-source)"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release tag already exists: $RELEASE_TAG"
+            exit 1
+          fi
+          git tag -a "$RELEASE_TAG" "$RELEASE_SHA" -m "YakouPanel 2.1.0 Release Candidate 1"
+          git push origin "refs/tags/$RELEASE_TAG"
+          echo "Published $RELEASE_TAG at $RELEASE_SHA"
 
       - name: Upload logs
         if: always()
