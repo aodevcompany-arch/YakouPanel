@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -25,6 +26,7 @@ type prestashopInstallReq struct {
 	Docroot        string `json:"docroot"`
 	Subdirectory   string `json:"subdirectory"`
 	SiteURL        string `json:"site_url"`
+	PHPVersion     string `json:"php_version"`
 	UseWWW         bool   `json:"use_www"`
 	DBName         string `json:"db_name"`
 	DBUser         string `json:"db_user"`
@@ -145,11 +147,18 @@ func validatePrestaShopPHPInfo(info prestashopPHPInfo) error {
 // preflightPrestaShopPHP runs under the tenant's pinned CLI PHP binary. This
 // catches CLI/FPM version drift, missing extensions, and restrictive ini
 // settings before the installer writes anything into the site's document root.
-func preflightPrestaShopPHP(ctx context.Context, osUser string) error {
-	cmd := buildSystemdRunCmd(ctx, osUser, phpCLIFor(osUser), "-r", prestashopPHPProbeScript)
+func preflightPrestaShopPHP(ctx context.Context, osUser, domainPHPVersion string) error {
+	if !isPrestaShopPHPVersionSupported(domainPHPVersion) {
+		return fmt.Errorf("PrestaShop %s requires PHP 8.1–8.5; this domain is assigned PHP %s", prestashopVersion, domainPHPVersion)
+	}
+	phpCLI := "php" + domainPHPVersion
+	if _, err := exec.LookPath(phpCLI); err != nil {
+		return fmt.Errorf("PHP %s CLI is not installed; install that PHP version before installing PrestaShop", domainPHPVersion)
+	}
+	cmd := buildSystemdRunCmd(ctx, osUser, phpCLI, "-r", prestashopPHPProbeScript)
 	out, err := runBoundedOutput(cmd, 0)
 	if err != nil {
-		return fmt.Errorf("probe tenant PHP CLI: %w (output: %s)", err, truncateStr(string(out), 512))
+		return fmt.Errorf("probe domain PHP %s CLI: %w (output: %s)", domainPHPVersion, err, truncateStr(string(out), 512))
 	}
 	// systemd-run may emit a unit-status line before the tenant process's
 	// stdout. Extract only the JSON object emitted by the fixed probe.
@@ -162,7 +171,7 @@ func preflightPrestaShopPHP(ctx context.Context, osUser string) error {
 	if err := json.Unmarshal(out[start:end+1], &info); err != nil {
 		return fmt.Errorf("parse tenant PHP CLI probe: %w (output: %s)", err, truncateStr(string(out), 512))
 	}
-	return validatePrestaShopPHPInfo(info)
+	return validatePrestaShopPHPInfoForVersion(info, domainPHPVersion)
 }
 
 func computePrestaShopInstallPath(docroot, subdirectory string) (string, error) {
@@ -318,7 +327,7 @@ func prestashopInstallRun(req prestashopInstallReq, installPath string) phpScrip
 
 	return phpScriptRun{
 		OSUser: req.OSUser,
-		PHP:    phpCLIFor(req.OSUser),
+		PHP:    "php" + req.PHPVersion,
 		Script: filepath.Join(installPath, "install", "index_cli.php"),
 		Args: []string{
 			"--step=all",
@@ -402,7 +411,7 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 	if err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
-	if err := preflightPrestaShopPHP(ctx, req.OSUser); err != nil {
+	if err := preflightPrestaShopPHP(ctx, req.OSUser, req.PHPVersion); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
 
@@ -479,4 +488,17 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 
 func init() {
 	RegisterAppInstaller("prestashop", prestashopInstallHandler)
+}
+
+ 
+// validatePrestaShopPHPInfoForVersion proves the tenant CLI resolves to the
+// exact PHP version selected for the site's FPM pool.
+func validatePrestaShopPHPInfoForVersion(info prestashopPHPInfo, domainPHPVersion string) error {
+	if !isPrestaShopPHPVersionSupported(domainPHPVersion) {
+		return fmt.Errorf("domain PHP %s is outside the PrestaShop %s supported range (8.1–8.5)", domainPHPVersion, prestashopVersion)
+	}
+	if info.Version != domainPHPVersion {
+		return fmt.Errorf("domain is assigned PHP %s but its CLI command resolved to PHP %s; refusing a mismatched install", domainPHPVersion, info.Version)
+	}
+	return validatePrestaShopPHPInfo(info)
 }
