@@ -1,0 +1,23 @@
+YakouPanel 2.1.0 Release Candidate 1
+
+Product: YakouPanel
+GPS product: YakouGPS
+Source branch: yakoupanel-core-source
+Status: Release candidate; not a production certification.
+
+Included engineering changes:
+- Reproducible source mirroring from the exact embedded V2.0 RC1 source archive.
+- PrestaShop Classic 9.2.2 installer pin, SHA-256 verification, nested archive validation, PHP 8.1–8.5 preflight, required extension and memory checks, and tests.
+- Application installer PHP runtime resolution aligned with the domain's selected PHP version.
+- Managed child-zone NS delegation compiled as fully-qualified DNS record owners, with tenant/parent authorization tests.
+- Local-source update guard that accepts only the canonical YakouPanel checkout.
+- A guarded in-place update bootstrap with local database/config/runtime backups and post-update service checks.
+- RC tag publication is gated on successful CI for the exact engineering commit.
+
+Known limitations:
+- This RC has not yet passed a live upgrade on a disposable clone of the production VPS.
+- Mail DNS, certificates, outbound relay and delivery still require environment/provider-specific validation.
+- The full tenant-side YakouGPS device-management journey still requires end-to-end acceptance.
+- Off-host backup destination and restore drill are not configured by this source change.
+
+Do not treat this candidate as a final stable release until the remaining staging and acceptance gates are completed.
