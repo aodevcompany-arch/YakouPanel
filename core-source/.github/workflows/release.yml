@@ -1,5 +1,5 @@
 # GitHub Actions release publisher. Ported from the Codeberg/Forgejo workflow
-# with the source-of-truth move to GitHub. Runs on every push to main: builds
+# with the source-of-truth move to GitHub. Runs on every push to yakoupanel-core-source: builds
 # the panel-ui SPA + the Go binaries via tools/build-release.sh, bundles them
 # into yakoupanel-release-<short_sha>.tar.gz + .sha256, and publishes both as
 # assets of a GitHub Release tagged `release-<short_sha>`.
@@ -19,12 +19,12 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [yakoupanel-core-source]
   workflow_dispatch:
 
 # Only the latest main commit needs a release; supersede stale in-flight builds.
 concurrency:
-  group: release-main
+  group: release-yakoupanel-core-source
   cancel-in-progress: true
 
 # Signing is NOT done here, on purpose (JAB-190 / ADR-0162). The release key is
@@ -42,11 +42,11 @@ jobs:
   # on it — exactly what migration 301 did (GH #1766 / #1773). Shared verbatim
   # with the ci.yml PR gate via the reusable workflow.
   #
-  # Only main: a run dispatched on another branch would publish that branch as
+  # Only the YakouPanel source branch: a run dispatched on another branch would publish that branch as
   # the Latest release, with the fixed-name assets fresh installs download. A
   # hotfix branch gets its release from release-hotfix.yml instead.
   migrations:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/yakoupanel-core-source'
     uses: ./.github/workflows/migrations-gate.yml
     with:
       go-version: "1.27.3"
@@ -54,7 +54,7 @@ jobs:
   release:
     name: Build + publish release tarball
     needs: migrations
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/yakoupanel-core-source'
     # Pin ubuntu-24.04: the binaries are built with cgo and link the builder's
     # glibc, so the builder must not be newer than the oldest supported target
     # (Ubuntu 24.04, glibc 2.39; Debian 13 is newer).
