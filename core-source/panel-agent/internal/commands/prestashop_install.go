@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -37,7 +36,6 @@ type prestashopInstallReq struct {
 	AdminLastName  string `json:"admin_last_name"`
 	Country        string `json:"country"`
 	Language       string `json:"language"`
-	PHPVersion     string `json:"php_version"`
 }
 
 type prestashopInstallResp struct {
@@ -53,7 +51,7 @@ type prestashopInstallResp struct {
 // an Install_PrestaShop.html landing — that's the upstream packaging
 // choice, not a wrapper convenience. The agent unzips both layers
 // before running the CLI installer.
-const prestashopVersion = "8.2.8"
+const prestashopVersion = "8.2.0"
 
 var prestashopOuterZipURL = fmt.Sprintf(
 	"https://github.com/PrestaShop/PrestaShop/releases/download/%s/prestashop_%s.zip",
@@ -63,7 +61,7 @@ var prestashopOuterZipURL = fmt.Sprintf(
 // prestashopOuterZipSHA256 is the SHA-256 of the outer zip at
 // prestashopOuterZipURL as of the install-time pin. Empty value
 // disables the integrity check (DEV ONLY).
-const prestashopOuterZipSHA256 = "0d6931ed9ecb2636ae8024c5660bb72dc3c5f835738b79d3c1bda984e353598d"
+const prestashopOuterZipSHA256 = "d512d05ffa30dcde9819b6a867694fa24b447ae32acaded6cce9d19472bc9cd1"
 
 // prestashopCountryPattern matches the two-letter ISO 3166-1 country
 // codes PrestaShop's installer accepts (lowercase).
@@ -220,7 +218,7 @@ func prestashopInstallRun(req prestashopInstallReq, installPath string) phpScrip
 
 	return phpScriptRun{
 		OSUser: req.OSUser,
-		PHP:    "php" + req.PHPVersion,
+		PHP:    phpCLIFor(req.OSUser),
 		Script: filepath.Join(installPath, "install", "index_cli.php"),
 		Args: []string{
 			"--step=all",
@@ -274,12 +272,6 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 	}
 	if req.SiteTitle == "" {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: "site_title is required"}
-	}
-	if !isPrestaShopPHPVersionSupported(req.PHPVersion) {
-		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: "PrestaShop 8.2.8 requires PHP 8.1; select PHP 8.1 for this domain before installing"}
-	}
-	if _, err := exec.LookPath("php" + req.PHPVersion); err != nil {
-		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: "PHP " + req.PHPVersion + " CLI is not installed on this server"}
 	}
 	if req.AdminEmail == "" {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: "admin_email is required"}
@@ -373,11 +365,4 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 
 func init() {
 	RegisterAppInstaller("prestashop", prestashopInstallHandler)
-}
-
-
-// isPrestaShopPHPVersionSupported keeps the pinned installer/runtime
-// compatibility rule testable without requiring PHP binaries in unit tests.
-func isPrestaShopPHPVersionSupported(version string) bool {
-	return version == "8.1"
 }

@@ -1,8 +1,10 @@
 package apps
 
-// PrestaShop is the descriptor for the PrestaShop 9.2 installer. The
-// installer uses PHP CLI from the hosting account's selected pool version;
-// the supported-version list mirrors the official PrestaShop 9.1–9.2 matrix.
+// PrestaShop is the descriptor for PrestaShop 8 — the 13th app in the
+// catalog and the third e-commerce platform. RequiresDB=true; install
+// runs `php install/index_cli.php` after the agent unwraps the
+// upstream double-zip distribution (PrestaShop ships an outer zip
+// containing prestashop.zip + an Install_PrestaShop.html landing).
 //
 // Clone is intentionally empty for now: a clean PrestaShop clone
 // needs duplicate DB + image rsync + parameters.php domain rewrite +
@@ -15,7 +17,7 @@ var PrestaShop = App{
 	Tags:                 []string{"E-commerce"},
 	DefaultSubdirectory:  "shop",
 	RequiresDB:           true,
-	SupportedPHPVersions: []string{"8.1", "8.2", "8.3", "8.4", "8.5"},
+	SupportedPHPVersions: nil,
 	AgentInstallCmd:      "app.install",
 	AgentDeleteCmd:       "app.delete",
 	AgentCloneCmd:        "",

@@ -394,27 +394,3 @@ func TestEveryAppHasTags(t *testing.T) {
 		}
 	}
 }
-
-
-func TestRegisterDefaults_RegistersPrestaShopWithSupportedPHP(t *testing.T) {
-	r := New()
-	if err := RegisterDefaults(r); err != nil {
-		t.Fatalf("RegisterDefaults: %v", err)
-	}
-	ps, ok := r.Get("prestashop")
-	if !ok {
-		t.Fatal("prestashop not registered after RegisterDefaults")
-	}
-	if !ps.RequiresDB {
-		t.Fatal("PrestaShop must require a database")
-	}
-	want := []string{"8.1", "8.2", "8.3", "8.4", "8.5"}
-	if len(ps.SupportedPHPVersions) != len(want) {
-		t.Fatalf("supported PHP versions = %v, want %v", ps.SupportedPHPVersions, want)
-	}
-	for i := range want {
-		if ps.SupportedPHPVersions[i] != want[i] {
-			t.Fatalf("supported PHP versions = %v, want %v", ps.SupportedPHPVersions, want)
-		}
-	}
-}

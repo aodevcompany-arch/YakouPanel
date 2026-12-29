@@ -3,17 +3,14 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"yakoupanel.local/core/panel-api/internal/appsecops"
-	"yakoupanel.local/core/panel-api/internal/apps"
 	"yakoupanel.local/core/panel-api/internal/ids"
 	"yakoupanel.local/core/panel-api/internal/models"
-	"yakoupanel.local/core/panel-api/internal/repository"
 )
 
 // InstallApplication is the transport-agnostic version of the gin
@@ -133,13 +130,6 @@ func InstallApplication(ctx context.Context, deps ApplicationHandlerConfig, p In
 			return nil, newInstallErr(http.StatusForbidden, "forbidden", "")
 		}
 		return nil, newInstallErr(http.StatusNotFound, "domain_not_found", "")
-	}
-
-	// Validate the runtime bound to this exact domain. App-descriptor
-	// restrictions are enforced server-side, not only by the install modal.
-	phpVersion, phpErr := resolveApplicationPHPVersion(ctx, descriptor, domain, deps.PHPPools)
-	if phpErr != nil {
-		return nil, phpErr
 	}
 
 	// (domain, subdirectory) precheck — at most one app per slot
@@ -284,7 +274,6 @@ func InstallApplication(ctx context.Context, deps ApplicationHandlerConfig, p In
 		DocRoot:       domain.DocRoot,
 		Subdirectory:  install.Subdirectory,
 		SiteURL:       siteURL,
-		PHPVersion:    phpVersion,
 		AdminUsername: install.AdminUsername,
 		AdminEmail:    install.AdminEmail,
 		Locale:        install.Locale,
@@ -312,7 +301,6 @@ type kickContext struct {
 	DocRoot       string
 	Subdirectory  string
 	SiteURL       string
-	PHPVersion    string
 	AdminUsername string
 	AdminEmail    string
 	Locale        string
@@ -500,7 +488,6 @@ func dispatchInstallKicker(ctx context.Context, appName string, k kickContext, d
 			DocRoot:        k.DocRoot,
 			Subdirectory:   k.Subdirectory,
 			SiteURL:        k.SiteURL,
-			PHPVersion:     k.PHPVersion,
 			DBName:         k.Chain.DBName,
 			DBUser:         k.Chain.DBUsername,
 			DBPassword:     k.Chain.DBPassword,
@@ -688,37 +675,4 @@ func dispatchInstallKicker(ctx context.Context, appName string, k kickContext, d
 		adminPassword = moodlePass
 	}
 	return adminPassword
-}
-
- 
-// resolveApplicationPHPVersion enforces a descriptor's PHP compatibility
-// against the pool actually bound to the selected domain. UI filtering alone
-// is not a correctness boundary: API callers can bypass the UI.
-func resolveApplicationPHPVersion(ctx context.Context, descriptor apps.App, domain *models.Domain, pools repository.PHPPoolRepository) (string, *InstallError) {
-	if len(descriptor.SupportedPHPVersions) == 0 {
-		return "", nil
-	}
-	if domain == nil || domain.PHPPoolID == nil || *domain.PHPPoolID == "" {
-		return "", newInstallErr(http.StatusConflict, "php_pool_required", descriptor.DisplayName+" requires a domain with an assigned PHP-FPM version")
-	}
-	if pools == nil {
-		return "", newInstallErr(http.StatusServiceUnavailable, "php_pool_unavailable", "PHP runtime information is unavailable; retry after the PHP pool service is ready")
-	}
-	pool, err := pools.FindByID(ctx, *domain.PHPPoolID)
-	if err != nil {
-		if errors.Is(err, repository.ErrNotFound) {
-			return "", newInstallErr(http.StatusConflict, "php_pool_not_found", "the PHP-FPM pool assigned to this domain no longer exists")
-		}
-		slog.ErrorContext(ctx, "applications create: PHP pool lookup failed", "err", err, "domain_id", domain.ID, "pool_id", *domain.PHPPoolID)
-		return "", newInstallErr(http.StatusServiceUnavailable, "php_pool_unavailable", "could not determine the PHP version assigned to this domain")
-	}
-	if pool.UserID != domain.UserID {
-		return "", newInstallErr(http.StatusForbidden, "php_pool_not_owned", "the PHP-FPM pool assigned to this domain belongs to another hosting account")
-	}
-	for _, supported := range descriptor.SupportedPHPVersions {
-		if pool.PHPVersion == supported {
-			return pool.PHPVersion, nil
-		}
-	}
-	return "", newInstallErr(http.StatusConflict, "unsupported_php_version", fmt.Sprintf("%s requires PHP %s; this domain is assigned PHP %s. Change the domain's PHP-FPM version before installing.", descriptor.DisplayName, strings.Join(descriptor.SupportedPHPVersions, " or "), pool.PHPVersion))
 }
