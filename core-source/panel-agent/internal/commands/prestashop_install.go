@@ -453,7 +453,7 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 	// downloaded, passed its pinned SHA-256 check, and both ZIP layers have
 	// extracted successfully into the private staging directory. This keeps
 	// the domain placeholder intact when CDN/network/archive failures occur.
-	if err := assertSafeInstallRoot(installPath); err != nil {
+	if err := assertSafeInstallPath(installPath); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
 	if req.Subdirectory != "" {
@@ -462,7 +462,7 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 			return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: fmt.Sprintf("mkdir %s: %v (output: %s)", installPath, err, truncateStr(string(out), 256))}
 		}
 	}
-	if err := assertSafeInstallRoot(installPath); err != nil {
+	if err := assertSafeInstallPath(installPath); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
 	if err := extractPrestaShopZip(ctx, req.OSUser, zipPath, installPath, stagingDir); err != nil {
