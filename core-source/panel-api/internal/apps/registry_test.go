@@ -329,6 +329,9 @@ func TestRegisterDefaults_RegistersPrestaShop(t *testing.T) {
 	if !p.RequiresDB {
 		t.Error("prestashop should declare RequiresDB=true")
 	}
+	if got := strings.Join(p.SupportedPHPVersions, ","); got != "8.1" {
+		t.Errorf("prestashop supported PHP versions = %q, want 8.1 for the pinned PrestaShop 8.2.8 package", got)
+	}
 	for _, want := range []string{"site_title", "admin_email", "admin_password", "country", "language"} {
 		if _, ok := p.InstallParamSchema[want]; !ok {
 			t.Errorf("prestashop schema missing %q", want)
