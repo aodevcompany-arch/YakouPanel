@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -240,14 +242,26 @@ func verifyPrestaShopSHA256(path string) error {
 //     depending on the release; we handle both)
 //  3. cp -a staging/<wherever>/. installPath/
 func extractPrestaShopZip(ctx context.Context, osUser, outerZip, installPath, stagingDir string) error {
+	if err := validatePrestaShopZipArchive(outerZip, []string{"prestashop.zip"}); err != nil {
+		return fmt.Errorf("validate outer PrestaShop archive: %w", err)
+	}
 	cmd := buildSystemdRunCmd(ctx, osUser, "unzip", "-q", "-o", outerZip, "-d", stagingDir)
 	if out, err := runBoundedOutput(cmd, 0); err != nil {
 		return fmt.Errorf("unzip outer: %w (output: %s)", err, truncateStr(string(out), 512))
 	}
 
 	innerZip := filepath.Join(stagingDir, "prestashop.zip")
-	if _, err := os.Stat(innerZip); err != nil {
+	innerInfo, err := os.Lstat(innerZip)
+	if err != nil {
 		return fmt.Errorf("inner prestashop.zip missing from outer archive: %w", err)
+	}
+	if !innerInfo.Mode().IsRegular() {
+		return fmt.Errorf("inner prestashop.zip is not a regular file")
+	}
+	if err := validatePrestaShopZipArchive(innerZip, []string{
+		"install/index_cli.php", "app", "classes", "config", "img", "modules",
+	}); err != nil {
+		return fmt.Errorf("validate inner PrestaShop archive: %w", err)
 	}
 
 	innerStage := filepath.Join(stagingDir, "inner")
@@ -313,17 +327,7 @@ func prestashopInstallRun(req prestashopInstallReq, installPath string) phpScrip
 		lastName = "Owner"
 	}
 
-	domain := ""
-	baseURI := "/"
-	if u, err := url.Parse(req.SiteURL); err == nil && u.Host != "" {
-		domain = u.Hostname()
-		if u.Path != "" {
-			baseURI = u.Path
-			if !strings.HasSuffix(baseURI, "/") {
-				baseURI += "/"
-			}
-		}
-	}
+	domain, baseURI, _ := parsePrestaShopSiteURL(req.SiteURL)
 
 	return phpScriptRun{
 		OSUser: req.OSUser,
@@ -406,6 +410,9 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 	if err := validateDocrootPath(req.OSUser, req.Docroot); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
+	if _, _, err := parsePrestaShopSiteURL(req.SiteURL); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
+	}
 
 	installPath, err := computePrestaShopInstallPath(req.Docroot, req.Subdirectory)
 	if err != nil {
@@ -471,7 +478,10 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 	installCtx, installCancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer installCancel()
 	if err := runPrestaShopCLIInstaller(installCtx, req, installPath); err != nil {
-		_ = execCommandContext(ctx, "rm", "-rf", filepath.Join(installPath, "app", "config", "parameters.php")).Run()
+		_ = execCommandContext(ctx, "rm", "-f", filepath.Join(installPath, "app", "config", "parameters.php")).Run()
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: err.Error()}
+	}
+	if err := verifyPrestaShopInstallResult(installPath); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: err.Error()}
 	}
 
@@ -501,4 +511,125 @@ func validatePrestaShopPHPInfoForVersion(info prestashopPHPInfo, domainPHPVersio
 		return fmt.Errorf("domain is assigned PHP %s but its CLI command resolved to PHP %s; refusing a mismatched install", domainPHPVersion, info.Version)
 	}
 	return validatePrestaShopPHPInfo(info)
+}
+
+const (
+	prestashopMaxArchiveEntries          = 100000
+	prestashopMaxArchiveUncompressedSize = uint64(2 << 30)
+)
+
+// validatePrestaShopZipArchive checks every ZIP entry before extraction. It
+// rejects traversal paths, symlinks, special files, duplicate paths, excessive
+// entry counts, and archive bombs.
+func validatePrestaShopZipArchive(archivePath string, required []string) error {
+	zr, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return fmt.Errorf("open ZIP archive %s: %w", archivePath, err)
+	}
+	defer zr.Close()
+
+	if len(zr.File) == 0 || len(zr.File) > prestashopMaxArchiveEntries {
+		return fmt.Errorf("ZIP archive has an invalid entry count: %d", len(zr.File))
+	}
+
+	seen := make(map[string]struct{}, len(zr.File))
+	var total uint64
+	for _, entry := range zr.File {
+		name := entry.Name
+		if name == "" || strings.Contains(name, "\\") || strings.HasPrefix(name, "/") {
+			return fmt.Errorf("unsafe ZIP entry path %q", name)
+		}
+		for _, component := range strings.Split(name, "/") {
+			if component == ".." || component == "." {
+				return fmt.Errorf("ZIP entry escapes or aliases the extraction root: %q", name)
+			}
+		}
+		clean := path.Clean(name)
+		if clean == "" || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+			return fmt.Errorf("unsafe ZIP entry path %q", name)
+		}
+		if _, duplicate := seen[clean]; duplicate {
+			return fmt.Errorf("ZIP archive contains duplicate path %q", clean)
+		}
+		if entry.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("ZIP archive contains a symlink: %q", name)
+		}
+		if !entry.Mode().IsRegular() && !entry.Mode().IsDir() {
+			return fmt.Errorf("ZIP archive contains an unsupported special file: %q", name)
+		}
+		if entry.UncompressedSize64 > prestashopMaxArchiveUncompressedSize-total {
+			return fmt.Errorf("ZIP archive expands beyond the 2 GiB safety limit")
+		}
+		total += entry.UncompressedSize64
+		seen[clean] = struct{}{}
+	}
+
+	for _, requiredName := range required {
+		clean := path.Clean(requiredName)
+		if _, ok := seen[clean]; ok {
+			continue
+		}
+		prefix := strings.TrimSuffix(clean, "/") + "/"
+		found := false
+		for candidate := range seen {
+			if strings.HasPrefix(candidate, prefix) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return fmt.Errorf("ZIP archive is missing required entry %q", requiredName)
+		}
+	}
+	return nil
+}
+
+// parsePrestaShopSiteURL validates the URL passed to PrestaShop's CLI
+// installer and computes the exact host and base URI to register in the shop.
+func parsePrestaShopSiteURL(raw string) (domain, baseURI string, err error) {
+	u, parseErr := url.Parse(strings.TrimSpace(raw))
+	if parseErr != nil {
+		return "", "", fmt.Errorf("invalid PrestaShop site URL: %w", parseErr)
+	}
+	if u == nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
+		return "", "", fmt.Errorf("site_url must be a complete http:// or https:// URL")
+	}
+	if u.User != nil || u.Port() != "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", "", fmt.Errorf("site_url must not contain credentials, a port, query string, or fragment")
+	}
+	domain = strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if domain == "" || strings.ContainsAny(domain, " /\\") {
+		return "", "", fmt.Errorf("site_url contains an invalid host name")
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if label == "" || len(label) > 63 || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return "", "", fmt.Errorf("site_url contains an invalid host name")
+		}
+	}
+	for _, segment := range strings.Split(u.Path, "/") {
+		if segment == ".." {
+			return "", "", fmt.Errorf("site_url path must not contain parent-directory segments")
+		}
+	}
+	baseURI = path.Clean("/" + strings.TrimLeft(u.Path, "/"))
+	if !strings.HasSuffix(baseURI, "/") {
+		baseURI += "/"
+	}
+	return domain, baseURI, nil
+}
+
+// verifyPrestaShopInstallResult fails closed if the CLI reports success but
+// has not created the storefront entry point and database configuration.
+func verifyPrestaShopInstallResult(installPath string) error {
+	for _, rel := range []string{"index.php", filepath.Join("app", "config", "parameters.php")} {
+		full := filepath.Join(installPath, rel)
+		info, err := os.Lstat(full)
+		if err != nil {
+			return fmt.Errorf("PrestaShop installer did not create %s: %w", rel, err)
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 {
+			return fmt.Errorf("PrestaShop installer created an invalid %s", rel)
+		}
+	}
+	return nil
 }
