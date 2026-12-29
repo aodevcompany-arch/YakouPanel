@@ -41,6 +41,13 @@ jobs:
           test -s "$PACKAGE/SHA256SUMS"
           echo "YAKOU_PACKAGE=$PACKAGE" >> "$GITHUB_ENV"
 
+      - name: Reconstruct source archive from verified GitHub blobs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/reconstruct-source.sh "$RUNNER_TEMP/reconstructed-source.tar.gz"
+          cp "$RUNNER_TEMP/reconstructed-source.tar.gz" "$YAKOU_PACKAGE/source.tar.gz"
+
       - name: Verify release checksums and source archive paths
         shell: bash
         run: |
