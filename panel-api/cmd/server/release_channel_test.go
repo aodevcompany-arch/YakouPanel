@@ -2,8 +2,8 @@ package main
 
 import (
 	"errors"
-	"testing"
 	"strings"
+	"testing"
 )
 
 // A stable host whose settings read fails during the nightly update must stay
