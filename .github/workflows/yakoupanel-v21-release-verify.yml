@@ -85,7 +85,7 @@ jobs:
           export GOFLAGS="-p=2 -mod=readonly"
           go test ./panel-agent/internal/commands ./panel-api/internal/apps
           go test ./panel-api/internal/api -run '^TestResolveApplicationPHPVersion$' -count=1
-          go test ./panel-api/internal/reconciler -run '^(TestDesiredSubdomainDelegationRecords_|TestIsDirectSubdomainName|TestNormalizeDNSHost|TestSubdomainDelegationAllowed)' -count=1
+          go test ./panel-api/internal/dnscompile ./panel-api/internal/reconciler -run '^(TestCompile_|TestDesiredSubdomainDelegationRecords_|TestIsDirectSubdomainName|TestNormalizeDNSHost|TestSubdomainDelegationAllowed)' -count=1
 
       - name: Build modified API and agent binaries
         shell: bash
