@@ -49,7 +49,7 @@ func parseReleaseChannel(v string) (string, error) {
 //
 //   - an unreadable channel: "HEAD", the current build. Moving anywhere would
 //     be a guess, and guessing "main" on a stable host ships unreviewed code;
-//   - "development": "origin/main";
+//   - "development": "origin/yakoupanel-core-source";
 //   - "stable": followStable=true, and the caller resolves the `stable` tag
 //     (staying on HEAD when none has been promoted yet).
 func updateBaseRef(channel string, channelErr error) (ref string, followStable bool) {
@@ -59,5 +59,5 @@ func updateBaseRef(channel string, channelErr error) (ref string, followStable b
 	if channel == "stable" {
 		return "", true
 	}
-	return "origin/main", false
+	return "origin/yakoupanel-core-source", false
 }
