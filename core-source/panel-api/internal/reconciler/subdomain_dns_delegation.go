@@ -12,7 +12,7 @@ import (
 	"yakoupanel.local/core/panel-api/internal/repository"
 )
 
-const subdomainDelegationManagedBy = "subdomain"
+const subdomainDelegationManagedBy = dnscompile.ManagedBySubdomainDelegation
 
 // reconcileSubdomainDelegations makes a panel-hosted parent zone delegate each
 // active, verified, direct child zone to the server's configured nameservers.
@@ -82,6 +82,8 @@ func (r *Reconciler) reconcileSubdomainDelegations(
 		want[subdomainDelegationKey(rec.Name, rec.Type, rec.Content)] = rec
 	}
 
+	changed := false
+
 	// First remove stale or duplicate generated rows. Manual rows are never
 	// touched; desiredSubdomainDelegationRecords excludes any owner name that
 	// already has a manual NS or conflicting data record.
@@ -96,12 +98,14 @@ func (r *Reconciler) reconcileSubdomainDelegations(
 			if err := r.dnsRecords.Delete(ctx, old.ID); err != nil {
 				return nil, fmt.Errorf("remove stale subdomain delegation %s %s: %w", old.Name, old.Content, err)
 			}
+			changed = true
 			continue
 		}
 		if _, duplicate := have[key]; duplicate {
 			if err := r.dnsRecords.Delete(ctx, old.ID); err != nil {
 				return nil, fmt.Errorf("remove duplicate subdomain delegation %s %s: %w", old.Name, old.Content, err)
 			}
+			changed = true
 			continue
 		}
 		// Converge harmless settings drift as well as the target. Keep the
@@ -127,6 +131,7 @@ func (r *Reconciler) reconcileSubdomainDelegations(
 			if err := r.dnsRecords.Update(ctx, &old); err != nil {
 				return nil, fmt.Errorf("update subdomain delegation %s %s: %w", old.Name, old.Content, err)
 			}
+			changed = true
 		}
 		have[key] = old
 	}
@@ -147,6 +152,11 @@ func (r *Reconciler) reconcileSubdomainDelegations(
 		if err := r.dnsRecords.Create(ctx, &target); err != nil {
 			return nil, fmt.Errorf("create subdomain delegation %s %s: %w", target.Name, target.Content, err)
 		}
+		changed = true
+	}
+
+	if !changed {
+		return existing, nil
 	}
 
 	// Return the committed desired state so Compile sees exactly the rows
