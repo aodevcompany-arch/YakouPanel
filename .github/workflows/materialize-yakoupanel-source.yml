@@ -1,9 +1,6 @@
 name: Materialize YakouPanel core source
 
 on:
-  push:
-    branches:
-      - yakoupanel-v2.1-performance-reliability
   workflow_dispatch:
 
 permissions:
