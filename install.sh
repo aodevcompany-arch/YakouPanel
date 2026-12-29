@@ -6,7 +6,7 @@
 #   1. Installs base OS packages (git, curl, ca-certificates, build-essential).
 #   2. Installs Go 1.25.1 into /usr/local/go (idempotent).
 #   3. Creates a `yakoupanel` system user (no login) + /opt/yakoupanel-panel state dir.
-#   4. Clones (or pulls) https://github.com/shukiv/jabali-panel
+#   4. Clones (or pulls) https://github.com/aodevcompany-arch/YakouPanel
 #      into /opt/yakoupanel-panel. If the repo is private, pass a Gitea token via
 #      YAKOUPANEL_GITHUB_TOKEN env var or the first positional arg.
 #   5. Builds panel-api and installs the binary at /usr/local/bin/yakoupanel-panel.
@@ -19,7 +19,7 @@
 # scoped to what Phase 1 actually ships.
 #
 # Usage (public repo):
-#   curl -fsSL https://raw.githubusercontent.com/shukiv/jabali-panel/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/aodevcompany-arch/YakouPanel/main/install.sh | bash
 #
 # Flags (all optional, can be combined):
 #   --hostname <fqdn>  Server hostname; skips the TTY prompt. Equivalent
@@ -7120,13 +7120,13 @@ follow_stable_release() {
   local dir sha
   dir="$(mktemp -d)" || _die "could not create a temporary directory"
   curl_ipv4_retry -fsSL --retry 3 -o "$dir/refs" \
-    "https://github.com/shukiv/jabali-panel.git/info/refs?service=git-upload-pack" \
+    "https://github.com/aodevcompany-arch/YakouPanel.git/info/refs?service=git-upload-pack" \
     || _die "could not read the stable release's commit from GitHub. To install the newest main instead, set YAKOUPANEL_RELEASE_CHANNEL=development"
   sha="$(_stable_tag_commit "$dir/refs")"
   [[ -n "$sha" ]] \
     || _die "GitHub lists no stable release. To install the newest main instead, set YAKOUPANEL_RELEASE_CHANNEL=development"
   curl_ipv4_retry -fsSL --retry 3 -o "$dir/install.sh" \
-    "https://raw.githubusercontent.com/shukiv/jabali-panel/$sha/install.sh" \
+    "https://raw.githubusercontent.com/aodevcompany-arch/YakouPanel/$sha/install.sh" \
     || _die "could not download the stable release's install.sh (${sha:0:9})"
   if ! grep -q '^_source_install_commit() {$' "$dir/install.sh"; then
     _warn "the stable release (${sha:0:9}) can't be installed from source; installing the newest $REPO_BRANCH"
