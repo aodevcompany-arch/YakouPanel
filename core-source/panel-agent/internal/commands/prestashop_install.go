@@ -234,7 +234,7 @@ var prestashopPoolMemoryDirectiveRE = regexp.MustCompile(`^\s*php(_admin)?_value
 // regardless of their relative line positions.
 func prestashopPoolMemoryLimit(config string) (string, bool) {
 	phpValue, adminValue := "", ""
-	for _, line := range strings.Split(config, "\\n") {
+	for _, line := range strings.Split(config, "\n") {
 		line = strings.TrimSpace(line)
 		match := prestashopPoolMemoryDirectiveRE.FindStringSubmatch(line)
 		if match == nil {
