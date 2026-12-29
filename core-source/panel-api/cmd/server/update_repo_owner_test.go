@@ -10,8 +10,8 @@ import (
 )
 
 // Every re-clone has to go through recloneAt, which puts the fresh clone back
-// on the running build. A clone left on main's tip was read by `yakoupanel update`
-// as the build the server runs, so a stable server kept and built main.
+// on the running build. A clone left on YakouPanel source branch tip was read by `yakoupanel update`
+// as the build the server runs, so a stable server kept and built the source branch.
 func TestRecloneOnlyThroughRecloneAt(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
