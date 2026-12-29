@@ -31,28 +31,22 @@ jobs:
         run: |
           set -Eeuo pipefail
           git fetch origin yakoupanel-core-source
+          SOURCE_TREE="$(git rev-parse "${GITHUB_SHA}:core-source")"
           PARENT="$(git rev-parse refs/remotes/origin/yakoupanel-core-source)"
-          TMP="$(mktemp -d "$RUNNER_TEMP/yakoupanel-source.XXXXXXXX")"
-          trap 'rm -rf "$TMP"' EXIT
 
-          # Keep the previously reviewed source-branch workflows unchanged.
-          git archive "$PARENT" .github | tar -x -C "$TMP"
-
-          # Replace the source tree at repository root but never overwrite
-          # .github; that avoids requiring the Actions token's workflows scope.
-          git archive "$GITHUB_SHA" core-source |
-            tar -x -C "$TMP" --strip-components=1 \
-              --exclude='core-source/.github' \
-              --exclude='core-source/.github/**'
-
-          export GIT_INDEX_FILE="$TMP/index"
-          git read-tree --empty
-          git --git-dir="$GITHUB_WORKSPACE/.git" --work-tree="$TMP" add -A
-          TREE="$(git --git-dir="$GITHUB_WORKSPACE/.git" write-tree)"
-          COMMIT="$(printf 'source: sync YakouPanel core source from %s\n' "$GITHUB_SHA" |
+          # Build the deployment branch as a filtered Git tree. CI workflows
+          # stay on the engineering branch; the production updater checkout
+          # intentionally has no .github directory and therefore does not
+          # require the Actions token's privileged workflows permission.
+          INDEX="$RUNNER_TEMP/yakoupanel-source.index"
+          rm -f "$INDEX"
+          GIT_INDEX_FILE="$INDEX" git read-tree "$SOURCE_TREE"
+          GIT_INDEX_FILE="$INDEX" git rm -r --cached -f --ignore-unmatch .github >/dev/null 2>&1 || true
+          FILTERED_TREE="$(GIT_INDEX_FILE="$INDEX" git write-tree)"
+          COMMIT="$(printf 'source: sync YakouPanel core source from %s\\n' "$GITHUB_SHA" |
             git -c user.name='YakouPanel Source Bot' \
                 -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-                --git-dir="$GITHUB_WORKSPACE/.git" commit-tree "$TREE" -p "$PARENT")"
-          unset GIT_INDEX_FILE
+                commit-tree "$FILTERED_TREE" -p "$PARENT")"
+          rm -f "$INDEX"
           git push origin "$COMMIT:refs/heads/yakoupanel-core-source"
           echo "Published YakouPanel source commit: $COMMIT"
