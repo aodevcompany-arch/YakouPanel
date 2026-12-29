@@ -87,12 +87,6 @@ func newUpdateCmd() *cobra.Command {
 }
 
 func runUpdate(cmd *cobra.Command, args []string) (retErr error) {
-	// A local-source yakouPanel release is updated only via a reviewed custom release.
-	// OS package security updates are separate and remain available.
-	if _, err := os.Stat("/etc/yakou-local-release"); err == nil {
-		return fmt.Errorf("yakouPanel local release: engine updates require a compatible custom release; OS security updates remain available")
-	}
-
 	// Must run as root to install binaries and restart services.
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("yakoupanel update must run as root (try: sudo yakoupanel-panel update)")
@@ -112,6 +106,15 @@ func runUpdate(cmd *cobra.Command, args []string) (retErr error) {
 	repoDir := os.Getenv("YAKOUPANEL_REPO_DIR")
 	if repoDir == "" {
 		repoDir = defaultRepoDir
+	}
+
+	// A local-source release is deliberately blocked unless the checkout has
+	// been connected to the exact YakouPanel source repository. This permits
+	// a reviewed custom release while refusing an accidental reset to the
+	// historical upstream or a local mirror.
+	if _, err := os.Stat("/etc/yakou-local-release"); err == nil && !isCanonicalYakouPanelCheckout(repoDir) {
+		return fmt.Errorf("YakouPanel local release: refusing engine update until %s points to %s and contains the YakouPanel source tree; OS security updates remain available",
+			repoDir, canonicalRepoURL)
 	}
 
 	goRoot := os.Getenv("YAKOUPANEL_GO_ROOT")
