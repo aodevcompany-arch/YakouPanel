@@ -1,0 +1,104 @@
+name: YakouPanel 2.1 source validation
+
+on:
+  push:
+    branches:
+      - yakoupanel-v2.1-performance-reliability
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yakoupanel-source-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-release-source:
+    name: Verify and build bundled source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout engineering branch
+        uses: actions/checkout@v4
+
+      - name: Install archive tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip
+
+      - name: Extract the exact published release bundle
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BUNDLE="YakouPanel-V2.0-Unified-Native-RC1.zip"
+          test -s "$BUNDLE"
+          unzip -tq "$BUNDLE"
+          mkdir -p "$RUNNER_TEMP/yakou-release"
+          unzip -q "$BUNDLE" -d "$RUNNER_TEMP/yakou-release"
+          PACKAGE="$RUNNER_TEMP/yakou-release/YakouPanel-V2.0-Unified-Native-RC1"
+          test -s "$PACKAGE/source.tar.gz"
+          test -s "$PACKAGE/SHA256SUMS"
+          echo "YAKOU_PACKAGE=$PACKAGE" >> "$GITHUB_ENV"
+
+      - name: Verify release checksums and source archive paths
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$YAKOU_PACKAGE"
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY'
+          import pathlib, tarfile
+          archive = pathlib.Path("source.tar.gz")
+          with tarfile.open(archive, "r:gz") as tf:
+              members = tf.getmembers()
+              if not members:
+                  raise SystemExit("source archive is empty")
+              for member in members:
+                  path = pathlib.PurePosixPath(member.name)
+                  if path.is_absolute() or ".." in path.parts:
+                      raise SystemExit(f"unsafe archive path: {member.name!r}")
+                  if member.issym() or member.islnk():
+                      target = pathlib.PurePosixPath(member.linkname)
+                      if target.is_absolute() or ".." in target.parts:
+                          raise SystemExit(f"unsafe archive link: {member.name!r} -> {member.linkname!r}")
+              print(f"Validated {len(members)} source archive entries")
+          PY
+
+      - name: Set up pinned Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: false
+
+      - name: Record build environment
+        run: |
+          go version
+          node --version
+          npm --version
+          df -h "$HOME" "$RUNNER_TEMP"
+          df -i "$HOME" "$RUNNER_TEMP"
+
+      - name: Run the release's full build and automated checks
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$YAKOU_PACKAGE"
+          bash build-check.sh --full
+
+      - name: Preserve validation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yakoupanel-source-validation-logs
+          path: |
+            ~/yakou-build-tmp/**/*.log
+            ~/yakou-npm-cache/_logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14
