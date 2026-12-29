@@ -27,7 +27,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y unzip
 
-      - name: Extract the exact published release bundle
+      - name: Extract the published YakouPanel release bundle
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -41,11 +41,13 @@ jobs:
           test -s "$PACKAGE/SHA256SUMS"
           echo "YAKOU_PACKAGE=$PACKAGE" >> "$GITHUB_ENV"
 
-      - name: Reconstruct source archive from verified GitHub blobs
+      - name: Reassemble and verify the GitHub source parts
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash scripts/reconstruct-source.sh "$RUNNER_TEMP/reconstructed-source.tar.gz"
+          bash source-bundle/assemble-source.sh \
+            "$YAKOU_PACKAGE/source.tar.gz" \
+            "$RUNNER_TEMP/reconstructed-source.tar.gz"
           cp "$RUNNER_TEMP/reconstructed-source.tar.gz" "$YAKOU_PACKAGE/source.tar.gz"
 
       - name: Verify release checksums and source archive paths
@@ -92,7 +94,7 @@ jobs:
           df -h "$HOME" "$RUNNER_TEMP"
           df -i "$HOME" "$RUNNER_TEMP"
 
-      - name: Run the release's full build and automated checks
+      - name: Run the release full build and automated checks
         shell: bash
         run: |
           set -Eeuo pipefail
