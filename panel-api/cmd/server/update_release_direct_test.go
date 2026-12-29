@@ -20,12 +20,12 @@ import (
 func TestLatestDownloadURLs(t *testing.T) {
 	t.Parallel()
 
-	tarURL, sumURL := latestDownloadURLs("https://github.com/shukiv/jabali-panel")
+	tarURL, sumURL := latestDownloadURLs("https://github.com/aodevcompany-arch/YakouPanel")
 
 	if strings.Contains(tarURL, "api.github.com") || strings.Contains(sumURL, "api.github.com") {
 		t.Errorf("release URLs must not use the API host (60 req/hour/IP):\n  %s\n  %s", tarURL, sumURL)
 	}
-	const wantTar = "https://github.com/shukiv/jabali-panel/releases/latest/download/yakoupanel-release.tar.gz"
+	const wantTar = "https://github.com/aodevcompany-arch/YakouPanel/releases/latest/download/yakoupanel-release.tar.gz"
 	if tarURL != wantTar {
 		t.Errorf("tar URL = %q, want %q", tarURL, wantTar)
 	}
@@ -114,7 +114,7 @@ func TestByCommitDownloadURLs(t *testing.T) {
 	t.Parallel()
 
 	const full = "7085d502f2a5cfe2a7e07bd1958ddeac4675b880"
-	const web = "https://github.com/shukiv/jabali-panel"
+	const web = "https://github.com/aodevcompany-arch/YakouPanel"
 
 	t.Run("finds the 9-char tag on the first probe", func(t *testing.T) {
 		var probes []string
