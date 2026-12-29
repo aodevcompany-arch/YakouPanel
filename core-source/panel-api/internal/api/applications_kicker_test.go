@@ -91,6 +91,7 @@ func TestPrestaShopKicker_PassesDomainPHPVersionToAgent(t *testing.T) {
 		Subdirectory: "shop",
 		SiteURL:      "https://shop.example.com/shop/",
 		PHPVersion:   "8.5",
+		PHPPoolSlug:  "hosting-user-php8.5",
 		AdminEmail:   "admin@example.com",
 		Params: map[string]any{
 			"site_title":     "Example Shop",
@@ -115,6 +116,9 @@ func TestPrestaShopKicker_PassesDomainPHPVersionToAgent(t *testing.T) {
 	defer agent.mu.Unlock()
 	if got := agent.params["php_version"]; got != "8.5" {
 		t.Fatalf("agent php_version = %v, want the domain's selected PHP 8.5", got)
+	}
+	if got := agent.params["pool_slug"]; got != "hosting-user-php8.5" {
+		t.Fatalf("agent pool_slug = %v, want the exact versioned FPM pool identity", got)
 	}
 	if got := agent.params["app_type"]; got != "prestashop" {
 		t.Fatalf("agent app_type = %v, want prestashop", got)
