@@ -47,11 +47,9 @@ type prestashopInstallResp struct {
 // targets. Bump alongside prestashopOuterZipSHA256 when moving to a
 // new release.
 //
-// Releases: https://github.com/PrestaShop/PrestaShop/releases
-// PrestaShop ships an *outer* zip that contains an *inner* zip plus
-// an Install_PrestaShop.html landing — that's the upstream packaging
-// choice, not a wrapper convenience. The agent unzips both layers
-// before running the CLI installer.
+// PrestaShop ships an official Classic outer ZIP containing an inner
+// prestashop.zip. The agent validates the pinned outer SHA-256, unpacks
+// both layers, and invokes the CLI installer as the hosting tenant.
 const (
 	// PrestaShop 9.2.2 is the current tested Classic distribution.
 	prestashopVersion          = "9.2.2"
@@ -152,8 +150,15 @@ func preflightPrestaShopPHP(ctx context.Context, osUser string) error {
 	if err != nil {
 		return fmt.Errorf("probe tenant PHP CLI: %w (output: %s)", err, truncateStr(string(out), 512))
 	}
+	// systemd-run may emit a unit-status line before the tenant process's
+	// stdout. Extract only the JSON object emitted by the fixed probe.
+	start := bytes.IndexByte(out, '{')
+	end := bytes.LastIndexByte(out, '}')
+	if start < 0 || end < start {
+		return fmt.Errorf("tenant PHP CLI probe returned no JSON (output: %s)", truncateStr(string(out), 512))
+	}
 	var info prestashopPHPInfo
-	if err := json.Unmarshal(bytes.TrimSpace(out), &info); err != nil {
+	if err := json.Unmarshal(out[start:end+1], &info); err != nil {
 		return fmt.Errorf("parse tenant PHP CLI probe: %w (output: %s)", err, truncateStr(string(out), 512))
 	}
 	return validatePrestaShopPHPInfo(info)
@@ -387,12 +392,12 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 	if err := validateDocrootPath(req.OSUser, req.Docroot); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
-	if err := preflightPrestaShopPHP(ctx, req.OSUser); err != nil {
-		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
-	}
 
 	installPath, err := computePrestaShopInstallPath(req.Docroot, req.Subdirectory)
 	if err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
+	}
+	if err := preflightPrestaShopPHP(ctx, req.OSUser); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
 
