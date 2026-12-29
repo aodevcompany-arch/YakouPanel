@@ -410,12 +410,11 @@ func prestashopInstallHandler(ctx context.Context, params json.RawMessage) (any,
 	if err := validateDocrootPath(req.OSUser, req.Docroot); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
-	if _, _, err := parsePrestaShopSiteURL(req.SiteURL); err != nil {
-		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
-	}
-
 	installPath, err := computePrestaShopInstallPath(req.Docroot, req.Subdirectory)
 	if err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
+	}
+	if _, _, err := parsePrestaShopSiteURL(req.SiteURL); err != nil {
 		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: err.Error()}
 	}
 	if err := preflightPrestaShopPHP(ctx, req.OSUser, req.PHPVersion); err != nil {
