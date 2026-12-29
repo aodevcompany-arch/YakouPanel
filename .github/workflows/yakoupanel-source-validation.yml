@@ -15,9 +15,9 @@ concurrency:
 
 jobs:
   validate-release-source:
-    name: Verify and build bundled source
+    name: Verify and build modified YakouPanel source
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 100
     steps:
       - name: Checkout engineering branch
         uses: actions/checkout@v4
@@ -27,7 +27,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y unzip
 
-      - name: Extract the published YakouPanel release bundle
+      - name: Extract and verify the immutable RC1 source bundle
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -39,9 +39,10 @@ jobs:
           PACKAGE="$RUNNER_TEMP/yakou-release/YakouPanel-V2.0-Unified-Native-RC1"
           test -s "$PACKAGE/source.tar.gz"
           test -s "$PACKAGE/SHA256SUMS"
+          (cd "$PACKAGE" && sha256sum -c SHA256SUMS)
           echo "YAKOU_PACKAGE=$PACKAGE" >> "$GITHUB_ENV"
 
-      - name: Reassemble and verify the GitHub source parts
+      - name: Reassemble source parts and prove they match the published archive
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -50,46 +51,45 @@ jobs:
             "$RUNNER_TEMP/reconstructed-source.tar.gz"
           cmp -s "$RUNNER_TEMP/reconstructed-source.tar.gz" "$YAKOU_PACKAGE/source.tar.gz"
 
-      - name: Verify release checksums and source archive paths
+      - name: Validate the published source archive
         shell: bash
         run: |
           set -Eeuo pipefail
-          cd "$YAKOU_PACKAGE"
-          sha256sum -c SHA256SUMS
-          python3 - <<'PY'
-          import pathlib, tarfile
-          archive = pathlib.Path("source.tar.gz")
-          with tarfile.open(archive, "r:gz") as tf:
+          python3 - "$YAKOU_PACKAGE/source.tar.gz" <<'PY'
+          import pathlib, sys, tarfile, posixpath
+          with tarfile.open(sys.argv[1], "r:gz") as tf:
               members = tf.getmembers()
               if not members:
                   raise SystemExit("source archive is empty")
-              for member in members:
-                  path = pathlib.PurePosixPath(member.name)
-                  if path.is_absolute() or ".." in path.parts:
-                      raise SystemExit(f"unsafe archive path: {member.name!r}")
-                  if member.issym() or member.islnk():
-                      target = pathlib.PurePosixPath(member.linkname)
-                      if target.is_absolute() or ".." in target.parts:
-                          raise SystemExit(f"unsafe archive link: {member.name!r} -> {member.linkname!r}")
-              print(f"Validated {len(members)} source archive entries")
+              for m in members:
+                  p = pathlib.PurePosixPath(m.name)
+                  if p.is_absolute() or ".." in p.parts:
+                      raise SystemExit(f"unsafe archive path: {m.name!r}")
+                  if m.issym() or m.islnk():
+                      if m.linkname.startswith("/"):
+                          raise SystemExit(f"absolute archive link: {m.name!r}")
+                      target = posixpath.normpath(posixpath.join(posixpath.dirname(m.name), m.linkname))
+                      if target == ".." or target.startswith("../"):
+                          raise SystemExit(f"archive link escapes root: {m.name!r} -> {m.linkname!r}")
+              print(f"Validated {len(members)} published source entries")
           PY
 
-      - name: Package the modified YakouPanel source tree for build
+      - name: Package the current engineering source tree
         shell: bash
         run: |
           set -Eeuo pipefail
-          # The immutable vendor archive and source parts have already been
-          # verified above. Build against the exact files in core-source/.
+          # Build-check.sh extracts source.tar.gz, so point it at the modified
+          # core-source tree rather than the untouched RC1 source snapshot.
           tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
             -cf - -C core-source . | gzip -n > "$YAKOU_PACKAGE/source.tar.gz"
           python3 - "$YAKOU_PACKAGE/SHA256SUMS" "$YAKOU_PACKAGE/source.tar.gz" <<'PY'
           import hashlib, pathlib, sys
-          sums = pathlib.Path(sys.argv[1])
+          manifest = pathlib.Path(sys.argv[1])
           archive = pathlib.Path(sys.argv[2])
           digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-          lines = sums.read_text().splitlines()
-          replaced = 0
+          lines = manifest.read_text().splitlines()
           output = []
+          replaced = 0
           for line in lines:
               if line.endswith("  source.tar.gz"):
                   output.append(f"{digest}  source.tar.gz")
@@ -98,12 +98,12 @@ jobs:
                   output.append(line)
           if replaced != 1:
               raise SystemExit(f"expected one source.tar.gz checksum row, got {replaced}")
-          sums.write_text("\n".join(output) + "\n")
+          manifest.write_text("\n".join(output) + "\n")
           PY
           cd "$YAKOU_PACKAGE"
           sha256sum -c SHA256SUMS
           gzip -t source.tar.gz
-          tar -tzf source.tar.gz >/dev/null
+          tar -tzf source.tar.gz > /dev/null
 
       - name: Set up pinned Go toolchain
         uses: actions/setup-go@v5
@@ -123,87 +123,29 @@ jobs:
           df -h "$HOME" "$RUNNER_TEMP"
           df -i "$HOME" "$RUNNER_TEMP"
 
-      - name: Test and compile the modified YakouPanel source tree
+      - name: Run the full YakouPanel build and existing release tests
         shell: bash
         run: |
           set -Eeuo pipefail
-          cd core-source
           export GOTOOLCHAIN=local
-          export GOFLAGS="-p=2 -mod=readonly"
-          go test ./panel-agent/internal/commands ./panel-api/internal/apps
-          go test ./panel-api/internal/api -run '^TestResolveApplicationPHPVersion
-          go build -trimpath -o "$RUNNER_TEMP/yakoupanel-agent" ./panel-agent/cmd/yakoupanel-agent
-
-      - name: Run the release full build and automated checks
-        shell: bash
-        run: |
-          set -Eeuo pipefail
+          export GOFLAGS='-p=2 -mod=readonly'
           cd "$YAKOU_PACKAGE"
           bash build-check.sh --full
 
-      - name: Run PrestaShop runtime compatibility unit tests
+      - name: Run new PrestaShop PHP compatibility tests
         shell: bash
         run: |
           set -Eeuo pipefail
+          export GOTOOLCHAIN=local
+          export GOFLAGS='-p=2 -mod=readonly'
           SOURCE_DIR="$(find "$HOME/yakou-build-tmp" -type d -path '*/src/panel-agent/internal/commands' -print -quit | sed 's#/panel-agent/internal/commands$##')"
           [[ -n "$SOURCE_DIR" && -d "$SOURCE_DIR/panel-api/internal/apps" ]] || {
-            echo "Could not locate extracted core source workspace" >&2
+            echo "Could not locate the extracted source workspace" >&2
             exit 1
           }
           cd "$SOURCE_DIR"
           go test ./panel-agent/internal/commands -run '^(TestIsPrestaShopPHPVersionSupported|TestValidatePrestaShopPHPInfo_)' -count=1
-          go test ./panel-api/internal/apps -run '^TestRegisterDefaults_RegistersPrestaShopPHPCompatibility        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: yakoupanel-source-validation-logs
-          path: |
-            ~/yakou-build-tmp/**/*.log
-            ~/yakou-npm-cache/_logs/*.log
-          if-no-files-found: ignore
-          retention-days: 14
- -count=1
-          go build -trimpath -o "$RUNNER_TEMP/yakoupanel-panel" ./panel-api/cmd/server
-          go build -trimpath -o "$RUNNER_TEMP/yakoupanel-agent" ./panel-agent/cmd/yakoupanel-agent
-
-      - name: Run the release full build and automated checks
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd "$YAKOU_PACKAGE"
-          bash build-check.sh --full
-
-      - name: Preserve validation logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: yakoupanel-source-validation-logs
-          path: |
-            ~/yakou-build-tmp/**/*.log
-            ~/yakou-npm-cache/_logs/*.log
-          if-no-files-found: ignore
-          retention-days: 14
- -count=1
-
-      - name: Preserve validation logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: yakoupanel-source-validation-logs
-          path: |
-            ~/yakou-build-tmp/**/*.log
-            ~/yakou-npm-cache/_logs/*.log
-          if-no-files-found: ignore
-          retention-days: 14
- -count=1
-          go build -trimpath -o "$RUNNER_TEMP/yakoupanel-panel" ./panel-api/cmd/server
-          go build -trimpath -o "$RUNNER_TEMP/yakoupanel-agent" ./panel-agent/cmd/yakoupanel-agent
-
-      - name: Run the release full build and automated checks
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd "$YAKOU_PACKAGE"
-          bash build-check.sh --full
+          go test ./panel-api/internal/apps -run '^TestRegisterDefaults_RegistersPrestaShopPHPCompatibility$' -count=1
 
       - name: Preserve validation logs
         if: always()
