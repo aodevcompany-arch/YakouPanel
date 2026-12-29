@@ -33,6 +33,18 @@ jobs:
           git fetch origin yakoupanel-core-source
           SOURCE_TREE="$(git rev-parse "${GITHUB_SHA}:core-source")"
           PARENT="$(git rev-parse refs/remotes/origin/yakoupanel-core-source)"
-          COMMIT="$(printf 'source: sync core-source from %s\\n' "$GITHUB_SHA" | git -c user.name='YakouPanel Source Bot' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$SOURCE_TREE" -p "$PARENT")"
+
+          # The updater branch is a production source snapshot, not a CI
+          # repository. Remove embedded workflow definitions so GITHUB_TOKEN
+          # never needs the privileged workflows permission to publish it.
+          INDEX_FILE="$(mktemp)"
+          trap 'rm -f "$INDEX_FILE"' EXIT
+          export GIT_INDEX_FILE="$INDEX_FILE"
+          git read-tree "$SOURCE_TREE"
+          git rm -r --cached --ignore-unmatch .github >/dev/null
+          RUNTIME_TREE="$(git write-tree)"
+          unset GIT_INDEX_FILE
+
+          COMMIT="$(printf 'source: sync core-source from %s\\n' "$GITHUB_SHA" | git -c user.name='YakouPanel Source Bot' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$RUNTIME_TREE" -p "$PARENT")"
           git push origin "$COMMIT:refs/heads/yakoupanel-core-source"
           echo "Published core source commit: $COMMIT"
