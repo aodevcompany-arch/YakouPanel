@@ -34,7 +34,6 @@ type ApplicationHandlerConfig struct {
 	DatabaseUsers       repository.DatabaseUserRepository
 	DatabaseGrants      repository.DatabaseUserGrantRepository
 	Domains             repository.DomainRepository
-	PHPPools            repository.PHPPoolRepository
 	Users               repository.UserRepository
 	Packages            repository.PackageRepository
 	Agent               agent.AgentInterface

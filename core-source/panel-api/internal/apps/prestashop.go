@@ -1,6 +1,6 @@
 package apps
 
-// PrestaShop is the descriptor for the pinned PrestaShop 8.2.8 package — the 13th app in the
+// PrestaShop is the descriptor for PrestaShop 8 — the 13th app in the
 // catalog and the third e-commerce platform. RequiresDB=true; install
 // runs `php install/index_cli.php` after the agent unwraps the
 // upstream double-zip distribution (PrestaShop ships an outer zip
@@ -13,11 +13,11 @@ var PrestaShop = App{
 	Name:                 "prestashop",
 	DisplayName:          "PrestaShop",
 	Icon:                 "ShoppingCartOutlined",
-	Description:          "PrestaShop 8.2.8 installer package. This pinned build requires the PHP 8.1 runtime.",
+	Description:          "Open-source e-commerce platform with a strong EU/SMB following — multi-store, multi-currency, large module marketplace.",
 	Tags:                 []string{"E-commerce"},
 	DefaultSubdirectory:  "shop",
 	RequiresDB:           true,
-	SupportedPHPVersions: []string{"8.1"},
+	SupportedPHPVersions: nil,
 	AgentInstallCmd:      "app.install",
 	AgentDeleteCmd:       "app.delete",
 	AgentCloneCmd:        "",
