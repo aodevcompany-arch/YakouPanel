@@ -193,3 +193,85 @@ func TestRecloneArgsUseYakouPanelSourceBranch(t *testing.T) {
 		t.Fatalf("recloneArgs = %v, want %v", args, want)
 	}
 }
+
+
+func canonicalCheckoutFixture(t *testing.T, origin string, includeSource bool) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	run("remote", "add", "origin", origin)
+	if includeSource {
+		files := []string{
+			"install.sh",
+			filepath.Join("panel-api", "cmd", "server", "update.go"),
+			filepath.Join("panel-agent", "cmd", "yakoupanel-agent", "main.go"),
+			filepath.Join("panel-ui", "package.json"),
+		}
+		for _, rel := range files {
+			full := filepath.Join(dir, rel)
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, []byte("fixture\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return dir
+}
+
+func TestIsCanonicalYakouPanelCheckout_AllowsOnlyRootLayoutFork(t *testing.T) {
+	for _, origin := range []string{
+		canonicalRepoURL,
+		"https://github.com/aodevcompany-arch/YakouPanel",
+	} {
+		dir := canonicalCheckoutFixture(t, origin, true)
+		if !isCanonicalYakouPanelCheckout(dir) {
+			t.Errorf("canonical source checkout was rejected for origin %q", origin)
+		}
+	}
+}
+
+func TestIsCanonicalYakouPanelCheckout_RejectsOtherOrigins(t *testing.T) {
+	for _, origin := range []string{
+		"/opt/yakou-release/source",
+		"https://github.com/shukiv/jabali-panel.git",
+		"https://github.com/aodevcompany-arch/OtherProject.git",
+	} {
+		dir := canonicalCheckoutFixture(t, origin, true)
+		if isCanonicalYakouPanelCheckout(dir) {
+			t.Errorf("non-canonical origin %q was accepted", origin)
+		}
+	}
+}
+
+func TestIsCanonicalYakouPanelCheckout_RejectsIncompleteTree(t *testing.T) {
+	dir := canonicalCheckoutFixture(t, canonicalRepoURL, false)
+	if isCanonicalYakouPanelCheckout(dir) {
+		t.Fatal("a checkout without the required source tree was accepted")
+	}
+}
+
+func TestIsCanonicalYakouPanelCheckout_RejectsSymlinkedSourceMarker(t *testing.T) {
+	dir := canonicalCheckoutFixture(t, canonicalRepoURL, true)
+	target := filepath.Join(dir, "install.sh")
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc/passwd", target); err != nil {
+		t.Fatal(err)
+	}
+	if isCanonicalYakouPanelCheckout(dir) {
+		t.Fatal("a symlinked source marker was accepted")
+	}
+}
