@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"yakoupanel.local/core/panel-api/internal/repository"
@@ -60,4 +61,32 @@ func updateBaseRef(channel string, channelErr error) (ref string, followStable b
 		return "", true
 	}
 	return "origin/yakoupanel-core-source", false
+}
+
+// updateTargetRef applies an optional, full commit SHA pin used by the guarded
+// one-time RC bootstrap. A source-built RC is permitted only on the explicitly
+// selected development channel. Stable (or unreadable) channels must continue
+// to require a signed release and may never be downgraded to an unsigned source
+// build simply because a bootstrap happened to check out that commit first.
+func updateTargetRef(channel string, channelErr error, pinnedSHA string) (ref string, followStable bool, err error) {
+	pinnedSHA = strings.TrimSpace(pinnedSHA)
+	if pinnedSHA == "" {
+		ref, followStable = updateBaseRef(channel, channelErr)
+		return ref, followStable, nil
+	}
+	if channelErr != nil {
+		return "", false, fmt.Errorf("refusing pinned source update: release channel could not be read: %w", channelErr)
+	}
+	if channel != "development" {
+		return "", false, fmt.Errorf("refusing pinned source update on %q channel: unsigned RC source builds are allowed only on the development channel; stable requires a signed release", channel)
+	}
+	if len(pinnedSHA) != 40 {
+		return "", false, fmt.Errorf("invalid pinned update SHA %q: expected a full 40-character commit SHA", pinnedSHA)
+	}
+	for _, c := range pinnedSHA {
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return "", false, fmt.Errorf("invalid pinned update SHA %q: non-hexadecimal character", pinnedSHA)
+		}
+	}
+	return strings.ToLower(pinnedSHA), false, nil
 }
