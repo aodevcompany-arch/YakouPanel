@@ -33,6 +33,12 @@ jobs:
           bash -n core-source/scripts/install-update.sh
           git diff --check
 
+      - name: Test in-place updater backup safety
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash core-source/install/tests/test_update_bootstrap_backup_safety.sh
+
       - name: Verify ZIP package and reconstruct the original source archive
         shell: bash
         run: |
