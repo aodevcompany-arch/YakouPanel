@@ -86,3 +86,13 @@ func TestValidatePrestaShopPHPInfo_AcceptsUnlimitedMemory(t *testing.T) {
 		t.Fatalf("unlimited memory limit rejected: %v", err)
 	}
 }
+
+func TestValidatePrestaShopPHPInfoForVersionRequiresExactDomainRuntime(t *testing.T) {
+	info := validPrestaShopPHPInfo()
+	if err := validatePrestaShopPHPInfoForVersion(info, "8.5"); err != nil {
+		t.Fatalf("matching domain PHP version rejected: %v", err)
+	}
+	if err := validatePrestaShopPHPInfoForVersion(info, "8.4"); err == nil || !strings.Contains(err.Error(), "assigned PHP 8.4") {
+		t.Fatalf("mismatched domain PHP version error = %v", err)
+	}
+}
