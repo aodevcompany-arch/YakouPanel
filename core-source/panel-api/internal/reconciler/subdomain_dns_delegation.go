@@ -3,6 +3,7 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -284,7 +285,7 @@ func normalizeDNSHost(name string) (string, bool) {
 		return "", false
 	}
 	// A nameserver target is a hostname, not an address literal.
-	if strings.Contains(name, ":") {
+	if net.ParseIP(name) != nil || strings.Contains(name, ":") {
 		return "", false
 	}
 	labels := strings.Split(name, ".")
