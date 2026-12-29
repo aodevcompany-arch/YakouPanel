@@ -27,7 +27,7 @@ jobs:
           curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 --output "$RUNNER_TEMP/prestashop-classic.zip" "$URL"
           test -s "$RUNNER_TEMP/prestashop-classic.zip"
           EXPECTED_SHA256='05bc1506ff79b280ee25c4f30e995521354d865042054ebb64235b916fc9ba6b'
-          printf '%s  %s\\n' "$EXPECTED_SHA256" "$RUNNER_TEMP/prestashop-classic.zip" | sha256sum --check -
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$RUNNER_TEMP/prestashop-classic.zip" | sha256sum --check -
           sha256sum "$RUNNER_TEMP/prestashop-classic.zip" | tee "$RUNNER_TEMP/prestashop.sha256"
           echo '## Official PrestaShop 9.2.2-7.0 package' >> "$GITHUB_STEP_SUMMARY"
           echo 'SHA-256:' >> "$GITHUB_STEP_SUMMARY"
