@@ -176,6 +176,18 @@ func InstallApplication(ctx context.Context, deps ApplicationHandlerConfig, p In
 		return nil, newInstallErr(http.StatusConflict, "user_suspended", "user is suspended — unsuspend before installing applications")
 	}
 
+	// PrestaShop needs the exact FPM pool identity, not just the PHP version:
+	// the same tenant may have a default pool and additional versioned pools.
+	// The agent uses this slug to inspect the actual FPM modules and pool ini.
+	phpPoolSlug := ""
+	if descriptor.Name == "prestashop" {
+		var slugErr *InstallError
+		phpPoolSlug, slugErr = resolveApplicationPHPPoolSlug(ctx, domain, osUser, phpVersion, deps.PHPPools)
+		if slugErr != nil {
+			return nil, slugErr
+		}
+	}
+
 	now := time.Now().UTC()
 
 	// Optional DB chain. RequiresDB=false apps (DokuWiki, Grav)
@@ -285,6 +297,7 @@ func InstallApplication(ctx context.Context, deps ApplicationHandlerConfig, p In
 		Subdirectory:  install.Subdirectory,
 		SiteURL:       siteURL,
 		PHPVersion:    phpVersion,
+		PHPPoolSlug:   phpPoolSlug,
 		AdminUsername: install.AdminUsername,
 		AdminEmail:    install.AdminEmail,
 		Locale:        install.Locale,
@@ -313,6 +326,7 @@ type kickContext struct {
 	Subdirectory  string
 	SiteURL       string
 	PHPVersion    string
+	PHPPoolSlug   string
 	AdminUsername string
 	AdminEmail    string
 	Locale        string
@@ -501,6 +515,7 @@ func dispatchInstallKicker(ctx context.Context, appName string, k kickContext, d
 			Subdirectory:   k.Subdirectory,
 			SiteURL:        k.SiteURL,
 			PHPVersion:     k.PHPVersion,
+			PoolSlug:       k.PHPPoolSlug,
 			DBName:         k.Chain.DBName,
 			DBUser:         k.Chain.DBUsername,
 			DBPassword:     k.Chain.DBPassword,
@@ -691,6 +706,57 @@ func dispatchInstallKicker(ctx context.Context, appName string, k kickContext, d
 }
 
  
+
+// resolveApplicationPHPPoolSlug returns the exact on-disk slug for the PHP-FPM
+// pool assigned to a domain. The default pool keeps the legacy username slug;
+// additional PHP versions use "<username>-php<version>". This is passed only
+// to installers that need to inspect the live FPM runtime (currently PrestaShop).
+func resolveApplicationPHPPoolSlug(ctx context.Context, domain *models.Domain, username, phpVersion string, pools repository.PHPPoolRepository) (string, *InstallError) {
+	if domain == nil || domain.PHPPoolID == nil || *domain.PHPPoolID == "" {
+		return "", newInstallErr(http.StatusConflict, "php_pool_required", "the domain must have an assigned PHP-FPM pool")
+	}
+	if pools == nil {
+		return "", newInstallErr(http.StatusServiceUnavailable, "php_pool_unavailable", "PHP runtime information is unavailable")
+	}
+	if username == "" {
+		return "", newInstallErr(http.StatusConflict, "user_not_provisioned", "the hosting account has no Linux username")
+	}
+
+	pool, err := pools.FindByID(ctx, *domain.PHPPoolID)
+	if err != nil {
+		if isNotFound(err) {
+			return "", newInstallErr(http.StatusConflict, "php_pool_not_found", "the PHP-FPM pool assigned to this domain no longer exists")
+		}
+		slog.ErrorContext(ctx, "applications create: PHP pool slug lookup failed", "err", err, "domain_id", domain.ID, "pool_id", *domain.PHPPoolID)
+		return "", newInstallErr(http.StatusServiceUnavailable, "php_pool_unavailable", "could not determine the PHP-FPM pool identity")
+	}
+	if pool.UserID != domain.UserID {
+		return "", newInstallErr(http.StatusForbidden, "php_pool_not_owned", "the PHP-FPM pool assigned to this domain belongs to another hosting account")
+	}
+	if pool.PHPVersion != phpVersion {
+		return "", newInstallErr(http.StatusConflict, "php_pool_changed", "the domain's PHP-FPM version changed during installation; retry the application install")
+	}
+
+	userPools, err := pools.ListByUserID(ctx, domain.UserID)
+	if err != nil {
+		slog.ErrorContext(ctx, "applications create: list PHP pools for slug", "err", err, "user_id", domain.UserID)
+		return "", newInstallErr(http.StatusServiceUnavailable, "php_pool_unavailable", "could not determine the PHP-FPM pool identity")
+	}
+	isDefault := false
+	found := false
+	for i := range userPools {
+		if userPools[i].ID == pool.ID {
+			found = true
+			isDefault = i == 0
+			break
+		}
+	}
+	if !found {
+		return "", newInstallErr(http.StatusConflict, "php_pool_not_found", "the PHP-FPM pool assigned to this domain is not in the hosting account's pool list")
+	}
+	return models.PoolSlug(username, pool.PHPVersion, isDefault), nil
+}
+
 // resolveApplicationPHPVersion enforces a descriptor's PHP compatibility
 // against the pool actually bound to the selected domain. UI filtering alone
 // is not a correctness boundary: API callers can bypass the UI.
