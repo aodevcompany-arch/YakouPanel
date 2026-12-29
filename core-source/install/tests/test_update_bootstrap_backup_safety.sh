@@ -63,3 +63,8 @@ grep -Fq 'YAKOUPANEL_UPDATE_TARGET_SHA="$SOURCE_SHA"' "$UPDATER" || fail "bootst
 grep -Fq 'قناة development فقط' "$UPDATER" || fail "stable-channel unsigned RC guard is missing"
 grep -Fq 'تعذر قراءة قناة تحديث YakouPanel' "$UPDATER" || fail "unreadable release channel does not fail closed"
 pass "unsigned RC is restricted to development and pinned to its exact commit"
+
+# A green systemd state alone is not enough: the API must answer on its UDS.
+grep -Fq 'curl -fsS -m 15 --unix-socket /run/yakoupanel-panel/api.sock http://panel/health' "$UPDATER" || fail "post-update API health probe is missing"
+grep -Fq 'data.get("status") != "ok"' "$UPDATER" || fail "post-update API health payload is not validated"
+pass "post-update API liveness is checked through the panel Unix socket"
