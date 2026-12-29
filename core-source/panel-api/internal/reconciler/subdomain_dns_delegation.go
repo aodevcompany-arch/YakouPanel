@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"yakoupanel.local/core/panel-api/internal/dnscompile"
 	"yakoupanel.local/core/panel-api/internal/ids"
 	"yakoupanel.local/core/panel-api/internal/models"
-	"yakoupanel.local/core/panel-api/internal/repository"
 )
 
 const subdomainDelegationManagedBy = dnscompile.ManagedBySubdomainDelegation
