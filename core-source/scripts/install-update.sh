@@ -115,11 +115,14 @@ tar -czpf "$BACKUP/configs.tar.gz" -C / -T "$CONFIG_LIST"
 # snapshotted. The EXIT trap restores the service if any following step fails.
 if [ -d /var/lib/stalwart ] && systemctl is-active --quiet "$STALWART_UNIT"; then
   log "إيقاف Stalwart بشكل آمن لنسخ مخزن البريد"
+  # Set the recovery flag BEFORE asking systemd to stop the service. If stop
+  # times out or returns an error after partially stopping the process, EXIT
+  # cleanup still attempts to bring mail back online.
+  STALWART_STOPPED_FOR_BACKUP=1
   systemctl stop "$STALWART_UNIT"
   if systemctl is-active --quiet "$STALWART_UNIT"; then
     die "تعذر إيقاف Stalwart بأمان؛ لم يتم نسخ مخزن البريد."
   fi
-  STALWART_STOPPED_FOR_BACKUP=1
 fi
 
 for p in \
