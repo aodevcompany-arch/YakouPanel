@@ -49,7 +49,17 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP="$BACKUP_ROOT/yakoupanel-pre-2.1-$STAMP"
 STAGE="/opt/yakou-release/upgrade-stage-$STAMP"
 install -d -m 0700 "$BACKUP" "$STAGE"
-cleanup() { rm -rf -- "$STAGE"; }
+STALWART_UNIT="yakoupanel-stalwart.service"
+STALWART_STOPPED_FOR_BACKUP=0
+
+cleanup() {
+  # If any backup/build step fails while Stalwart is stopped, never leave mail
+  # offline as a side effect of an aborted upgrade.
+  if [ "$STALWART_STOPPED_FOR_BACKUP" -eq 1 ]; then
+    systemctl start "$STALWART_UNIT" >/dev/null 2>&1 || true
+  fi
+  rm -rf -- "$STAGE"
+}
 trap cleanup EXIT
 
 log "التحقق من وسم GitHub"
@@ -100,6 +110,18 @@ done
 tar -czpf "$BACKUP/configs.tar.gz" -C / -T "$CONFIG_LIST"
 # Preserve application and mail stores as well as panel runtime state.
 # Stalwart's RocksDB store is the actual mailbox data, not just configuration.
+# Stalwart stores mailboxes in RocksDB. A live filesystem copy is not a
+# reliable backup, so stop it cleanly while its store and SQL registry are
+# snapshotted. The EXIT trap restores the service if any following step fails.
+if [ -d /var/lib/stalwart ] && systemctl is-active --quiet "$STALWART_UNIT"; then
+  log "إيقاف Stalwart بشكل آمن لنسخ مخزن البريد"
+  systemctl stop "$STALWART_UNIT"
+  if systemctl is-active --quiet "$STALWART_UNIT"; then
+    die "تعذر إيقاف Stalwart بأمان؛ لم يتم نسخ مخزن البريد."
+  fi
+  STALWART_STOPPED_FOR_BACKUP=1
+fi
+
 for p in \
   var/lib/yakoupanel-panel \
   var/lib/yakoupanel-agent \
@@ -112,6 +134,7 @@ do
 done > "$BACKUP/data-paths.txt"
 if [ -s "$BACKUP/data-paths.txt" ]; then
   tar -czpf "$BACKUP/runtime-data.tar.gz" -C / -T "$BACKUP/data-paths.txt"
+  tar -tzf "$BACKUP/runtime-data.tar.gz" >/dev/null
 fi
 
 log "حفظ المصدر والثنائيات الحالية"
@@ -151,6 +174,15 @@ if [ -s "$TRACCAR_COMPOSE" ] && command -v docker >/dev/null 2>&1; then
     [ -s "$BACKUP/traccar.sql" ] || die "فشل النسخ الاحتياطي لقاعدة GPS/Traccar."
   fi
 fi
+
+# Resume mail immediately after its data and registry snapshots are complete.
+if [ "$STALWART_STOPPED_FOR_BACKUP" -eq 1 ]; then
+  log "إعادة تشغيل Stalwart بعد اكتمال النسخة الاحتياطية للبريد"
+  systemctl start "$STALWART_UNIT"
+  systemctl is-active --quiet "$STALWART_UNIT" || die "لم تعد خدمة Stalwart نشطة بعد النسخ الاحتياطي."
+  STALWART_STOPPED_FOR_BACKUP=0
+fi
+
 (
   cd "$BACKUP"
   find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
