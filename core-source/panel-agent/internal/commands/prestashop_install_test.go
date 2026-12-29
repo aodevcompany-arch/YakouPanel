@@ -224,3 +224,77 @@ func TestVerifyPrestaShopInstallResult(t *testing.T) {
 		t.Fatal("missing storefront index.php should fail verification")
 	}
 }
+
+
+func TestValidatePrestaShopFPMModules(t *testing.T) {
+	required := map[string]bool{
+		"curl": true, "dom": true, "fileinfo": true, "gd": true,
+		"iconv": true, "intl": true, "json": true, "mbstring": true,
+		"openssl": true, "pdo": true, "pdo_mysql": true, "simplexml": true, "zip": true,
+	}
+	if err := validatePrestaShopFPMModules(required, "8.5"); err != nil {
+		t.Fatalf("complete PHP-FPM module set rejected: %v", err)
+	}
+
+	delete(required, "pdo_mysql")
+	err := validatePrestaShopFPMModules(required, "8.5")
+	if err == nil || !strings.Contains(err.Error(), "pdo_mysql") {
+		t.Fatalf("missing FPM pdo_mysql error = %v", err)
+	}
+}
+
+func TestPrestaShopPoolMemoryLimit(t *testing.T) {
+	config := `[yakoupanel-alice]
+php_value[memory_limit] = 512M
+php_admin_value[memory_limit] = 768M
+`
+	got, ok := prestashopPoolMemoryLimit(config)
+	if !ok || got != "768M" {
+		t.Fatalf("pool memory_limit = (%q, %v), want (768M, true)", got, ok)
+	}
+
+	config = `[yakoupanel-alice]
+php_value[memory_limit] = 512M
+`
+	got, ok = prestashopPoolMemoryLimit(config)
+	if !ok || got != "512M" {
+		t.Fatalf("pool php_value memory_limit = (%q, %v), want (512M, true)", got, ok)
+	}
+
+	if _, ok := prestashopPoolMemoryLimit("[yakoupanel-alice]\nuser = alice\n"); ok {
+		t.Fatal("pool memory_limit should be absent when no directive is present")
+	}
+}
+
+func TestParsePrestaShopMemoryLimit(t *testing.T) {
+	for value, want := range map[string]int64{
+		"512M": 512 * 1024 * 1024,
+		"1G":   1024 * 1024 * 1024,
+		"256K": 256 * 1024,
+		"4096": 4096,
+		"-1":   -1,
+		" 512m ": 512 * 1024 * 1024,
+	} {
+		got, err := parsePrestaShopMemoryLimit(value)
+		if err != nil || got != want {
+			t.Errorf("parsePrestaShopMemoryLimit(%q) = (%d, %v), want (%d, nil)", value, got, err, want)
+		}
+	}
+	for _, value := range []string{"", "0M", "-2M", "512MB", "999999999999999999999G", "abc"} {
+		if _, err := parsePrestaShopMemoryLimit(value); err == nil {
+			t.Errorf("parsePrestaShopMemoryLimit(%q) unexpectedly succeeded", value)
+		}
+	}
+}
+
+func TestValidatePrestaShopMemoryLimit(t *testing.T) {
+	if err := validatePrestaShopMemoryLimit("512M", "PHP-FPM 8.5"); err != nil {
+		t.Fatalf("minimum supported FPM memory limit rejected: %v", err)
+	}
+	if err := validatePrestaShopMemoryLimit("-1", "PHP-FPM 8.5"); err != nil {
+		t.Fatalf("unlimited FPM memory limit rejected: %v", err)
+	}
+	if err := validatePrestaShopMemoryLimit("256M", "PHP-FPM 8.5"); err == nil || !strings.Contains(err.Error(), "at least 512M") {
+		t.Fatalf("low FPM memory limit error = %v", err)
+	}
+}
