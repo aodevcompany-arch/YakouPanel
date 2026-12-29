@@ -116,8 +116,8 @@ trap '__on_err' ERR
 
 # ---------- config (override via env) ---------------------------------------
 
-REPO_URL="${YAKOUPANEL_REPO_URL:-https://github.com/shukiv/jabali-panel.git}"
-REPO_BRANCH="${YAKOUPANEL_REPO_BRANCH:-main}"
+REPO_URL="${YAKOUPANEL_REPO_URL:-https://github.com/aodevcompany-arch/YakouPanel.git}"
+REPO_BRANCH="${YAKOUPANEL_REPO_BRANCH:-yakoupanel-core-source}"
 REPO_DIR="${YAKOUPANEL_REPO_DIR:-/opt/yakoupanel-panel}"
 
 # DNS forwarder escape hatch for restricted-network labs where outbound
