@@ -186,3 +186,10 @@ func TestRecloneArgsUseCanonicalURL(t *testing.T) {
 		t.Fatalf("reclone must not read origin from the existing config: %q", joined)
 	}
 }
+func TestRecloneArgsUseYakouPanelSourceBranch(t *testing.T) {
+	args := recloneArgs("/opt/yakoupanel-panel")
+	want := []string{"clone", "--branch", "yakoupanel-core-source", canonicalRepoURL, "/opt/yakoupanel-panel"}
+	if strings.Join(args, "\\x00") != strings.Join(want, "\\x00") {
+		t.Fatalf("recloneArgs = %v, want %v", args, want)
+	}
+}
