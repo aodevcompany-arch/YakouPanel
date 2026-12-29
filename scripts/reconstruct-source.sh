@@ -71,7 +71,7 @@ for spec in "${parts[@]}"; do
   actual_sha=$(python3 - "$part" <<'PY'
 import hashlib, pathlib, sys
 data = pathlib.Path(sys.argv[1]).read_bytes()
-header = b"blob " + str(len(data)).encode("ascii") + b"\\0"
+header = b"blob " + str(len(data)).encode("ascii") + b"\0"
 print(hashlib.sha1(header + data).hexdigest())
 PY
 )
