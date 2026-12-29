@@ -144,8 +144,45 @@ jobs:
             exit 1
           }
           cd "$SOURCE_DIR"
-          go test ./panel-agent/internal/commands -run '^(TestIsPrestaShopPHPVersionSupported|TestValidatePrestaShopPHPInfo_)' -count=1
-          go test ./panel-api/internal/apps -run '^TestRegisterDefaults_RegistersPrestaShopPHPCompatibility$' -count=1
+          go test ./panel-agent/internal/commands -run '^(TestIsPrestaShopPHPVersionSupported|TestValidatePrestaShopPHPInfo_|TestValidatePrestaShopPHPInfoForVersionRequiresExactDomainRuntime)
+
+      - name: Preserve validation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yakoupanel-source-validation-logs
+          path: |
+            ~/yakou-build-tmp/**/*.log
+            ~/yakou-npm-cache/_logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+ -count=1
+          go test ./panel-api/internal/apps -run '^TestRegisterDefaults_RegistersPrestaShopPHPCompatibility
+
+      - name: Preserve validation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yakoupanel-source-validation-logs
+          path: |
+            ~/yakou-build-tmp/**/*.log
+            ~/yakou-npm-cache/_logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+ -count=1
+          go test ./panel-api/internal/api -run '^TestResolveApplicationPHPVersion
+
+      - name: Preserve validation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yakoupanel-source-validation-logs
+          path: |
+            ~/yakou-build-tmp/**/*.log
+            ~/yakou-npm-cache/_logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+ -count=1
 
       - name: Preserve validation logs
         if: always()
