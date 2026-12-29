@@ -1,0 +1,161 @@
+package userops
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"yakoupanel.local/core/panel-api/internal/models"
+	"yakoupanel.local/core/panel-api/internal/repository"
+)
+
+// ChownReconciler re-renders a domain after its owner — and thus its docroot and
+// PHP pool binding — changed. Satisfied by *reconciler.Reconciler.
+type ChownReconciler interface {
+	Schedule(domainID string)
+}
+
+// ChownDeps carries the extra repos ChangeDomainOwner needs beyond the core Deps.
+type ChownDeps struct {
+	AppInstalls repository.ApplicationInstallRepository
+	// PythonApps lists the domain's Python apps, which the change of owner
+	// deletes (GH #2289), so their units can be stopped once it has. Optional:
+	// nil leaves the units to the reconciler's sweep.
+	PythonApps repository.PythonAppRepository
+	Reconciler ChownReconciler
+}
+
+// ChangeDomainOwner reassigns a domain to a new tenant, moving its files into
+// the new owner's home and re-owning them to the new uid (GH #1238). The files
+// are the domain's whole folder, /home/<old>/domains/<name>, when the docroot
+// is in it (GH #2541), else the docroot alone.
+//
+// The domain row is never deleted/recreated — domain_id survives, so tombstones,
+// the SSL lineage, the DNS zone, and mailboxes all stay. Files move first (agent
+// domain.reown), then the DB repoints owner + docroot; the running reconciler
+// re-binds the PHP pool and re-renders the vhost under the new owner.
+//
+// v1 REFUSES a domain that has an app install: its config (e.g. WordPress
+// wp-config) carries the OLD owner's database credentials, so handing the files
+// to the new owner would leak a live cross-tenant credential. Detach or migrate
+// the app + its database to the new owner first.
+//
+// What doesn't pass to the new owner is deleted with the change: the domain's
+// Python apps, its Git repository settings and its Composer project folder
+// setting. A Docker app of another account is unlinked from the domain and
+// keeps running; a server-level one stays linked (see
+// DomainRepository.TransferOwner).
+func ChangeDomainOwner(ctx context.Context, d Deps, cd ChownDeps, domain *models.Domain, newOwner *models.User) error {
+	if domain == nil || newOwner == nil {
+		return fmt.Errorf("chown: nil domain or new owner")
+	}
+	if newOwner.IsAdmin || newOwner.Username == nil || *newOwner.Username == "" {
+		return fmt.Errorf("chown: the new owner must be a tenant with a Linux username")
+	}
+	if newOwner.LinuxUID == nil {
+		return fmt.Errorf("chown: new owner %q has no linux_uid yet (account not fully provisioned)", *newOwner.Username)
+	}
+	if domain.UserID == newOwner.ID {
+		return fmt.Errorf("chown: %q is already owned by %q", domain.Name, *newOwner.Username)
+	}
+	if d.Users == nil || d.Domains == nil || d.Agent == nil {
+		return fmt.Errorf("chown: users, domains, and agent must be wired")
+	}
+
+	// Refuse when an app install is present (cross-tenant DB-credential leak).
+	if cd.AppInstalls != nil {
+		if inst, err := cd.AppInstalls.FindByDomainID(ctx, domain.ID); err == nil && inst != nil {
+			return fmt.Errorf("chown: %q has an app install (%s) whose config holds the current owner's database credentials — detach or migrate it to the new owner first", domain.Name, inst.AppType)
+		}
+	}
+
+	// GH #2289: note the domain's Python apps now, to stop their units once
+	// the change of owner has deleted them.
+	var pyApps []*models.PythonApp
+	if cd.PythonApps != nil {
+		apps, err := cd.PythonApps.ListByDomain(ctx, domain.ID)
+		if err != nil {
+			return fmt.Errorf("chown: could not list the Python apps of %q: %w", domain.Name, err)
+		}
+		pyApps = apps
+	}
+
+	// Resolve the old owner to derive the /home/<old>/ prefix embedded in the docroot.
+	oldOwner, err := d.Users.FindByID(ctx, domain.UserID)
+	if err != nil || oldOwner == nil || oldOwner.Username == nil || *oldOwner.Username == "" {
+		return fmt.Errorf("chown: could not resolve the current owner of %q: %w", domain.Name, err)
+	}
+	oldPrefix := "/home/" + *oldOwner.Username + "/"
+	newPrefix := "/home/" + *newOwner.Username + "/"
+	if !strings.HasPrefix(domain.DocRoot, oldPrefix) {
+		return fmt.Errorf("chown: docroot %q is not under the current owner's home %q — refusing (needs manual review)", domain.DocRoot, oldPrefix)
+	}
+	newDocRoot := newPrefix + strings.TrimPrefix(domain.DocRoot, oldPrefix)
+
+	// What moves (GH #2541): the domain's whole folder when the docroot is in
+	// it (see domainFolder), else the docroot alone (e.g. ~/public_html).
+	moveFrom, moveTo := domain.DocRoot, newDocRoot
+	if dir := domainFolder(*oldOwner.Username, domain.Name, domain.DocRoot); dir != "" {
+		moveFrom, moveTo = dir, newPrefix+"domains/"+domain.Name
+	}
+
+	// Refuse when the move would carry another domain's site with it.
+	other, err := siteInsideTree(ctx, d.Domains, domain.UserID, domain.ID, moveFrom)
+	if err != nil {
+		return fmt.Errorf("chown: could not list the current owner's domains: %w", err)
+	}
+	if other != nil {
+		return fmt.Errorf("chown: the files of %q (%s) are inside %q, which moves with %q — move %q's document root out first", other.Name, other.DocRoot, moveFrom, domain.Name, other.Name)
+	}
+
+	// Refuse when an FTP/SFTP subaccount is homed in the tree that moves, as
+	// a rename does: the account keeps its stored home path, which would point
+	// at a folder that is gone.
+	if d.FtpAccounts != nil {
+		accts, aerr := d.FtpAccounts.ListByUserID(ctx, domain.UserID)
+		if aerr != nil {
+			return fmt.Errorf("chown: could not check FTP subaccounts of %q: %w", domain.Name, aerr)
+		}
+		var blocking []string
+		for _, a := range accts {
+			if a.HomePath == moveFrom || strings.HasPrefix(a.HomePath, moveFrom+"/") {
+				blocking = append(blocking, a.Username)
+			}
+		}
+		if len(blocking) > 0 {
+			return fmt.Errorf("chown: %q has FTP/SFTP subaccount(s) homed in its files (%s) — delete them or move their home outside %q first", domain.Name, strings.Join(blocking, ", "), moveFrom)
+		}
+	}
+
+	// Move + re-own the tree on the box.
+	reownParams := map[string]any{
+		"old_doc_root": moveFrom,
+		"new_doc_root": moveTo,
+		"new_uid":      int(*newOwner.LinuxUID),
+	}
+	if _, err := d.Agent.Call(ctx, "domain.reown", reownParams); err != nil {
+		return fmt.Errorf("chown: agent domain.reown failed: %w", err)
+	}
+
+	// Repoint the DB (files already moved past this line).
+	if err := d.Domains.TransferOwner(ctx, domain.ID, newOwner.ID, newDocRoot); err != nil {
+		return fmt.Errorf("chown: persist new owner (files already moved to %q — re-run to resync the DB): %w", newDocRoot, err)
+	}
+
+	// The apps' rows went with the owner change, so no apply writes their
+	// units back. Stop them now instead of leaving the old owner's process
+	// running until the reconciler's sweep: its app folder may be in the
+	// tree that just moved.
+	for _, app := range pyApps {
+		if _, err := d.Agent.Call(ctx, "app.python.remove", map[string]any{"app_id": app.ID}); err != nil && d.Log != nil {
+			d.Log.WarnContext(ctx, "chown: removing a Python app's unit failed — the reconciler removes it later", "app_id", app.ID, "err", err)
+		}
+	}
+
+	if cd.Reconciler != nil {
+		cd.Reconciler.Schedule(domain.ID)
+	}
+	domain.UserID = newOwner.ID
+	domain.DocRoot = newDocRoot
+	return nil
+}

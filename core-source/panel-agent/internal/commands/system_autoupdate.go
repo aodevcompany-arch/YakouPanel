@@ -1,0 +1,199 @@
+package commands
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+
+	"yakoupanel.local/core/agentwire"
+)
+
+// M53 Updates Center — auto-update host apply (ADR-0118).
+//
+// Converges the panel's desired auto-update state onto the host. apt security
+// patches run via the stock unattended-upgrades path (toggled by the
+// 20auto-upgrades periodic flags, scheduled by an apt-daily-upgrade.timer
+// drop-in). yakoupanel self-update is opt-in: a dedicated yakoupanel-autoupdate.timer
+// runs `yakoupanel update -f` (default OFF — a bad self-update can brick the
+// panel).
+//
+// The handler is self-gating: it renders the desired file contents, writes
+// only the files whose bytes actually changed, daemon-reloads only when
+// something changed, and flips a timer's enable state only when it differs.
+// That makes it safe for the reconciler to call every tick (no per-tick
+// daemon-reload churn — see feedback_per_tick_idempotent_loops).
+
+type autoupdateApplyParams struct {
+	AptEnabled    bool   `json:"apt_enabled"`
+	AptTime       string `json:"apt_time"`
+	YakouPanelEnabled bool   `json:"yakoupanel_enabled"`
+	YakouPanelTime    string `json:"yakoupanel_time"`
+}
+
+type autoupdateApplyResponse struct {
+	Changed       bool `json:"changed"`
+	AptEnabled    bool `json:"apt_enabled"`
+	YakouPanelEnabled bool `json:"yakoupanel_enabled"`
+}
+
+const (
+	aptAutoUpgradesFile    = "/etc/apt/apt.conf.d/20auto-upgrades"
+	aptUpgradeOverrideDir  = "/etc/systemd/system/apt-daily-upgrade.timer.d"
+	aptUpgradeOverrideFile = "/etc/systemd/system/apt-daily-upgrade.timer.d/yakoupanel-schedule.conf"
+	aptUpgradeTimer        = "apt-daily-upgrade.timer"
+	// GH #1224: report the apply to the Updates Center immediately. The background
+	// poll only runs every 6h, so without this the page shows a stale "Last
+	// Applied" for hours after the scheduled run — which reads as "never ran".
+	aptUpgradeSvcDropinDir  = "/etc/systemd/system/apt-daily-upgrade.service.d"
+	aptUpgradeSvcDropinFile = "/etc/systemd/system/apt-daily-upgrade.service.d/yakoupanel-report.conf"
+	aptUpgradeListsDropin   = "/etc/systemd/system/apt-daily-upgrade.service.d/yakoupanel-refresh-lists.conf"
+	yakoupanelAutoSvcFile       = "/etc/systemd/system/yakoupanel-autoupdate.service"
+	yakoupanelAutoTimerFile     = "/etc/systemd/system/yakoupanel-autoupdate.timer"
+	yakoupanelAutoTimer         = "yakoupanel-autoupdate.timer"
+)
+
+var autoupdateHHMM = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+
+func systemAutoupdateApplyHandler(ctx context.Context, raw json.RawMessage) (any, error) {
+	var p autoupdateApplyParams
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: fmt.Sprintf("parse params: %v", err)}
+		}
+	}
+	// Defence in depth: panel-api already validates, but the agent never
+	// renders an unvalidated value into a systemd OnCalendar line.
+	if !autoupdateHHMM.MatchString(p.AptTime) || !autoupdateHHMM.MatchString(p.YakouPanelTime) {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInvalidArgument, Message: "apt_time/yakoupanel_time must be HH:MM (24h)"}
+	}
+
+	// A custom release must not be replaced by the upstream engine timer.
+	// Keep OS security updates independent of this guard.
+	if _, err := os.Stat("/etc/yakou-local-release"); !os.IsNotExist(err) {
+		p.YakouPanelEnabled = false
+	}
+	changed := false
+
+	// --- apt periodic flags -------------------------------------------------
+	flag := "0"
+	if p.AptEnabled {
+		flag = "1"
+	}
+	aptConf := fmt.Sprintf("APT::Periodic::Update-Package-Lists \"%s\";\nAPT::Periodic::Unattended-Upgrade \"%s\";\n", flag, flag)
+	if wrote, err := writeIfChanged(aptAutoUpgradesFile, aptConf); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: err.Error()}
+	} else if wrote {
+		changed = true
+	}
+
+	// --- apt-daily-upgrade.timer schedule override --------------------------
+	if err := os.MkdirAll(aptUpgradeOverrideDir, 0o755); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: fmt.Sprintf("mkdir override dir: %v", err)}
+	}
+	// Reset OnCalendar (blank line clears the stock value) then pin ours.
+	aptOverride := fmt.Sprintf("[Timer]\nOnCalendar=\nOnCalendar=*-*-* %s:00\nRandomizedDelaySec=0\nPersistent=true\n", p.AptTime)
+	if wrote, err := writeIfChanged(aptUpgradeOverrideFile, aptOverride); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: err.Error()}
+	} else if wrote {
+		changed = true
+	}
+
+	// --- apt-daily-upgrade.service ExecStartPost: push state to the panel now ---
+	// (GH #1224) So the Updates Center reflects a scheduled apply within seconds
+	// instead of waiting up to 6h for the background poll. Best-effort ('-'): a
+	// refresh failure must never fail the apt upgrade itself.
+	if err := os.MkdirAll(aptUpgradeSvcDropinDir, 0o755); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: fmt.Sprintf("mkdir service dropin dir: %v", err)}
+	}
+	aptReport := "[Service]\nExecStartPost=-/usr/local/bin/yakoupanel update apt-refresh\n"
+	if wrote, err := writeIfChanged(aptUpgradeSvcDropinFile, aptReport); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: err.Error()}
+	} else if wrote {
+		changed = true
+	}
+
+	// --- apt-daily-upgrade.service ExecStartPre: fresh package lists ---------
+	// The install run uses whatever lists apt-daily.timer fetched, at a random
+	// time up to a day earlier. Sury drops a superseded .deb from its pool at
+	// once, so a stale list 404s and unattended-upgrades aborts the WHOLE run,
+	// Debian security updates included. apt-get update does not wait for the
+	// lists lock (DPkg::Lock::Timeout covers only dpkg's lock; checked on apt
+	// 3.0.4) and the agent's Updates check runs apt-get update too, so retry.
+	// Best-effort ('-'): a failed refresh leaves the run as it was, and the
+	// timeout keeps a hung mirror from holding it.
+	aptLists := "[Service]\nExecStartPre=-/usr/bin/timeout 900 /bin/sh -c 'for i in 1 2 3 4 5 6; do apt-get -qq update && exit 0; sleep 20; done; exit 1'\n"
+	if wrote, err := writeIfChanged(aptUpgradeListsDropin, aptLists); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: err.Error()}
+	} else if wrote {
+		changed = true
+	}
+
+	// --- yakoupanel self-update unit + timer ------------------------------------
+	yakoupanelSvc := "[Unit]\nDescription=YakouPanel panel self-update (M53)\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/yakoupanel update -f\n"
+	if wrote, err := writeIfChanged(yakoupanelAutoSvcFile, yakoupanelSvc); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: err.Error()}
+	} else if wrote {
+		changed = true
+	}
+	yakoupanelTimer := fmt.Sprintf("[Unit]\nDescription=Schedule YakouPanel panel self-update (M53)\n\n[Timer]\nOnCalendar=*-*-* %s:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n", p.YakouPanelTime)
+	if wrote, err := writeIfChanged(yakoupanelAutoTimerFile, yakoupanelTimer); err != nil {
+		return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: err.Error()}
+	} else if wrote {
+		changed = true
+	}
+
+	if changed {
+		if out, err := execCommandContext(ctx, "systemctl", "daemon-reload").CombinedOutput(); err != nil {
+			return nil, &agentwire.AgentError{Code: agentwire.CodeInternal, Message: fmt.Sprintf("daemon-reload: %v: %s", err, out)}
+		}
+	}
+
+	// --- timer enable state (only flip on drift) ----------------------------
+	if setTimerEnabled(ctx, aptUpgradeTimer, p.AptEnabled) {
+		changed = true
+	}
+	if setTimerEnabled(ctx, yakoupanelAutoTimer, p.YakouPanelEnabled) {
+		changed = true
+	}
+
+	return autoupdateApplyResponse{
+		Changed:       changed,
+		AptEnabled:    p.AptEnabled,
+		YakouPanelEnabled: p.YakouPanelEnabled,
+	}, nil
+}
+
+// writeIfChanged writes content to path only when the current bytes differ.
+// Returns whether a write happened.
+func writeIfChanged(path, content string) (bool, error) {
+	if cur, err := os.ReadFile(path); err == nil && string(cur) == content {
+		return false, nil
+	}
+	if err := atomicWrite(path, content); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// setTimerEnabled enables --now or disables --now a timer, but only when its
+// current is-enabled state differs from desired. Returns whether it flipped.
+func setTimerEnabled(ctx context.Context, timer string, want bool) bool {
+	out, _ := execCommandContext(ctx, "systemctl", "is-enabled", timer).Output()
+	enabled := strings.TrimSpace(string(out)) == "enabled"
+	if enabled == want {
+		return false
+	}
+	if want {
+		_ = execCommandContext(ctx, "systemctl", "enable", "--now", timer).Run()
+	} else {
+		_ = execCommandContext(ctx, "systemctl", "disable", "--now", timer).Run()
+	}
+	return true
+}
+
+func init() {
+	Default.Register("system.autoupdate_apply", systemAutoupdateApplyHandler)
+}
