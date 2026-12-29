@@ -50,7 +50,7 @@ const (
 	// releases API is shape-compatible with the Forgejo one we came from
 	// ({tag_name, assets:[{name, browser_download_url, size}]}), and
 	// browser_download_url is a plain GET on this public repo.
-	defaultReleaseAPIBase = "https://api.github.com/repos/shukiv/jabali-panel"
+	defaultReleaseAPIBase = "https://api.github.com/repos/aodevcompany-arch/YakouPanel"
 
 	// releaseShortSHALen matches the build-release.sh convention.
 	// The API returns full SHAs; we truncate to derive the tag name
@@ -136,7 +136,7 @@ func installFromRelease(ctx context.Context, repoDir string, pre *stagedRelease,
 
 	// 1. Discover the commit we are updating to.
 	//
-	//    Read it from the local checkout, not GET /branches/main. This
+	//    Read it from the local checkout, not GET /branches/yakoupanel-core-source. This
 	//    step runs after "git fetch + reset to release channel", so the
 	//    working tree already IS the channel tip — free, offline, and
 	//    not subject to the 60/hour unauthenticated API quota that was
