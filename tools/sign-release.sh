@@ -21,7 +21,7 @@ set -euo pipefail
 
 TAG="${1:-}"
 KEY="${YAKOUPANEL_MINISIGN_KEY:-$HOME/.minisign/yakoupanel-release.key}"
-REPO="${YAKOUPANEL_REPO:-shukiv/jabali-panel}"
+REPO="${YAKOUPANEL_REPO:-aodevcompany-arch/YakouPanel}"
 
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 log() { printf '\033[34m==>\033[0m %s\n' "$*"; }
