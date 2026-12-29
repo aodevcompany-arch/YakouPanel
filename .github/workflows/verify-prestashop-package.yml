@@ -22,7 +22,7 @@ jobs:
           set -Eeuo pipefail
           sudo apt-get update
           sudo apt-get install -y unzip
-          URL="https://api.prestashop-project.org/assets/prestashop-classic/9.2.2-7.0/prestashop.zip?source=yakoupanel"
+          URL="https://assets.prestashop3.com/dst/edition/corporate/9.2.2-7.0/prestashop_edition_classic_version_9.2.2-7.0.zip?source=yakoupanel"
           curl --fail --location --retry 4 --retry-all-errors --connect-timeout 20 --max-time 900 "$URL" -o "$RUNNER_TEMP/prestashop-9.2.2.zip"
           test -s "$RUNNER_TEMP/prestashop-9.2.2.zip"
           sha256sum "$RUNNER_TEMP/prestashop-9.2.2.zip" | tee "$RUNNER_TEMP/prestashop.sha256"
