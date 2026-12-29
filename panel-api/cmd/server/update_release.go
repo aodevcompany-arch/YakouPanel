@@ -376,7 +376,7 @@ func dirExists(path string) bool {
 // full commit SHA at the tip of main. Used to decide whether an update
 // is even needed before downloading anything.
 func fetchLatestMainSHA(ctx context.Context, base string) (string, error) {
-	url := base + "/branches/main"
+	url := base + "/branches/yakoupanel-core-source"
 	body, err := httpGetJSON(ctx, url, releaseAPITimeout)
 	if err != nil {
 		return "", err
