@@ -269,6 +269,7 @@ func TestTrustedSendersApply_ConvergesThePanelsCards(t *testing.T) {
 		"urn:uuid:mine2|gone@x.com|b0",
 		"urn:uuid:mine|keep@x.com|b0",
 	}
+	sort.Strings(want)
 	if got := f.state(); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("cards:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
