@@ -146,3 +146,58 @@ func TestEmailToSOAHostmaster_DotsInLocalPart(t *testing.T) {
 		t.Errorf("expected %s, got %s", expected, result)
 	}
 }
+
+func TestCompile_IncludesManagedChildDelegationNS(t *testing.T) {
+	zone := &models.DNSZone{
+		ID: "parent-zone", DomainID: "parent-domain", Name: "example.com",
+		RefreshSeconds: 3600, RetrySeconds: 600, ExpireSeconds: 604800,
+		MinimumTTL: 3600, IsEnabled: true,
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	managedBy := ManagedBySubdomainDelegation
+	otherManagedBy := "m6"
+	records := []models.DNSRecord{
+		{
+			ID: "child-ns1", ZoneID: zone.ID, Name: "shop", Type: "NS",
+			Content: "ns1.example.com", TTL: 300, Managed: true,
+			ManagedBy: &managedBy, IsEnabled: true,
+		},
+		{
+			ID: "child-ns2", ZoneID: zone.ID, Name: "shop", Type: "NS",
+			Content: "ns2.example.net", TTL: 300, Managed: true,
+			ManagedBy: &managedBy, IsEnabled: true,
+		},
+		{
+			ID: "system-managed-ns", ZoneID: zone.ID, Name: "legacy", Type: "NS",
+			Content: "old.example.net", TTL: 300, Managed: true,
+		},
+		{
+			ID: "other-managed-ns", ZoneID: zone.ID, Name: "_autodiscover._tcp", Type: "NS",
+			Content: "other.example.net", TTL: 300, Managed: true,
+			ManagedBy: &otherManagedBy, IsEnabled: true,
+		},
+	}
+	got := Compile(zone, records, &models.ServerSettings{
+		NS1Name: "ns1.example.com",
+		NS2Name: "ns2.example.net",
+	})
+
+	seen := map[string]bool{}
+	for _, rec := range got {
+		seen[rec.Name+"|"+rec.Type+"|"+rec.Content] = true
+	}
+	for _, want := range []string{
+		"shop|NS|ns1.example.com",
+		"shop|NS|ns2.example.net",
+	} {
+		if !seen[want] {
+			t.Errorf("compiled zone is missing child delegation record %q: %#v", want, got)
+		}
+	}
+	if seen["legacy|NS|old.example.net"] {
+		t.Error("a different legacy managed NS row must still be synthesized/ignored rather than published as a tenant delegation")
+	}
+	if seen["_autodiscover._tcp|NS|other.example.net"] {
+		t.Error("another subsystem's managed NS record must not be emitted by the child-delegation exception")
+	}
+}
