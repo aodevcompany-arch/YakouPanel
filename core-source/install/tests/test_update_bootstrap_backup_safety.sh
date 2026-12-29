@@ -55,3 +55,11 @@ if grep -Fq "printf '%s\\\\n'" "$UPDATER"; then
   fail "double-escaped printf format remains"
 fi
 pass "printf path output is not double-escaped"
+
+# The RC bootstrap must not bypass stable release signing or follow a moving
+# branch after its commit has been verified.
+grep -Fq 'SELECT release_channel FROM server_settings WHERE id=1' "$UPDATER" || fail "release channel preflight is missing"
+grep -Fq 'YAKOUPANEL_UPDATE_TARGET_SHA="$SOURCE_SHA"' "$UPDATER" || fail "bootstrap does not pin the verified commit"
+grep -Fq 'This is an unsigned RC' "$UPDATER" && fail "unexpected English guard marker"
+grep -Fq 'قناة development فقط' "$UPDATER" || fail "stable-channel unsigned RC guard is missing"
+pass "unsigned RC is restricted to development and pinned to its exact commit"
