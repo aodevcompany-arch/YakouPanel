@@ -1535,6 +1535,7 @@ type prestashopKickArgs struct {
 	DocRoot        string
 	Subdirectory   string
 	SiteURL        string
+	PHPVersion     string
 	DBName         string
 	DBUser         string
 	DBPassword     string
@@ -1569,6 +1570,7 @@ func createPrestaShopInstallAndKickAgent(parentCtx context.Context, args prestas
 		"docroot":          args.DocRoot,
 		"subdirectory":     args.Subdirectory,
 		"site_url":         args.SiteURL,
+		"php_version":      args.PHPVersion,
 		"db_name":          args.DBName,
 		"db_user":          args.DBUser,
 		"db_password":      args.DBPassword,
