@@ -1604,6 +1604,7 @@ func NewWithDeps(cfg *config.Config, deps Deps) *gin.Engine {
 				PHPPools:            deps.PHPPools,
 				PHPPoolIniOverrides: deps.PHPPoolIniOverrides,
 				Domains:             deps.Domains,
+				PHPPools:            deps.PHPPools,
 				Users:               deps.Users,
 				Agent:               deps.Agent,
 			})
