@@ -1689,6 +1689,7 @@ func NewWithDeps(cfg *config.Config, deps Deps) *gin.Engine {
 				DatabaseUsers:       deps.DatabaseUsers,
 				DatabaseGrants:      deps.DatabaseUserGrants,
 				Domains:             deps.Domains,
+				PHPPools:            deps.PHPPools,
 				Users:               deps.Users,
 				Packages:            deps.Packages,
 				Agent:               deps.Agent,
