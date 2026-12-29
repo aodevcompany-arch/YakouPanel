@@ -41,7 +41,7 @@ import (
 
 // defaultReleaseWebBase is the non-API origin used for release downloads.
 // Overridable alongside YAKOUPANEL_RELEASE_API_BASE for forks and mirrors.
-const defaultReleaseWebBase = "https://github.com/shukiv/jabali-panel"
+const defaultReleaseWebBase = "https://github.com/aodevcompany-arch/YakouPanel"
 
 // latestDownloadURLs returns the fixed-name asset URLs GitHub redirects to the
 // newest release. No API call, no quota.
