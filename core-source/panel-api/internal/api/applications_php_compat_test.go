@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"yakoupanel.local/core/panel-api/internal/apps"
@@ -25,7 +24,7 @@ func TestResolveApplicationPHPVersion(t *testing.T) {
 	domain := &models.Domain{ID: "domain-1", UserID: "user-1", PHPPoolID: &poolID}
 	descriptor := apps.App{
 		Name: "prestashop", DisplayName: "PrestaShop",
-		SupportedPHPVersions: []string{"8.1"},
+		SupportedPHPVersions: []string{"8.1", "8.2", "8.3", "8.4", "8.5"},
 	}
 
 	t.Run("accepts supported domain pool", func(t *testing.T) {
@@ -40,7 +39,7 @@ func TestResolveApplicationPHPVersion(t *testing.T) {
 	})
 
 	t.Run("rejects unsupported domain pool", func(t *testing.T) {
-		pools := applicationPHPTestPools{pool: &models.PHPPool{ID: poolID, UserID: "user-1", PHPVersion: "8.3"}}
+		pools := applicationPHPTestPools{pool: &models.PHPPool{ID: poolID, UserID: "user-1", PHPVersion: "8.6"}}
 		version, installErr := resolveApplicationPHPVersion(context.Background(), descriptor, domain, pools)
 		if version != "" || installErr == nil || installErr.Code != "unsupported_php_version" || installErr.HTTPStatus != 409 {
 			t.Fatalf("version=%q error=%+v; want unsupported_php_version/409", version, installErr)
@@ -87,5 +86,4 @@ func TestResolveApplicationPHPVersion(t *testing.T) {
 		}
 	})
 
-	_ = errors.Is // Keep the package-level errors import exercised by this test file's shared fixtures.
 }
