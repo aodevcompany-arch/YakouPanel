@@ -21,10 +21,18 @@ need() { command -v "$1" >/dev/null 2>&1 || die "الأداة المطلوبة �
 TAG="${1:-}"
 [ "$TAG" = "$EXPECTED_TAG" ] || die "وسم المصدر غير صحيح. المطلوب: $EXPECTED_TAG"
 
-for cmd in git tar gzip sha256sum python3 npm node mariadb-dump systemctl flock df awk; do need "$cmd"; done
+for cmd in git tar gzip sha256sum python3 npm node mariadb mariadb-dump systemctl flock df awk; do need "$cmd"; done
 [ -x "$PANEL_BIN" ] || die "لم أجد YakouPanel في $PANEL_BIN."
 [ -d "$SOURCE_DIR/.git" ] || die "مجلد مصدر YakouPanel غير موجود: $SOURCE_DIR."
 [ ! -L "$SOURCE_DIR" ] || die "مجلد المصدر رابط رمزي؛ تم إيقاف العملية."
+
+# This bootstrap builds source code on the server, so it is ONLY for an
+# explicitly selected development channel. Stable hosts must install a
+# published release whose tarball has been signed by the offline release key.
+# Never convert a stable production host into an unsigned source-build target.
+RELEASE_CHANNEL="$(mariadb --no-defaults --protocol=socket --batch --skip-column-names \
+  yakoupanel_panel -e "SELECT release_channel FROM server_settings WHERE id=1;" 2>/dev/null | tr -d '\\r')"
+[ "$RELEASE_CHANNEL" = "development" ] || die "هذا إصدار RC غير موقّع ومخصص لقناة development فقط. القناة الحالية: ${RELEASE_CHANNEL:-غير معروفة}. القناة stable تتطلب إصدارًا موقعًا بمفتاح YakouPanel الرسمي؛ لم يتم تغيير أي شيء."
 
 . /etc/os-release
 [ "$ID" = "ubuntu" ] && [ "$VERSION_ID" = "24.04" ] || die "الحزمة مهيأة حاليًا لـ Ubuntu 24.04 فقط."
@@ -231,6 +239,7 @@ log "تشغيل محرك التحديث الجديد: بناء كامل وترح
 cd "$SOURCE_DIR"
 YAKOUPANEL_REPO_DIR="$SOURCE_DIR" \
 YAKOUPANEL_GO_ROOT="$GO_ROOT" \
+YAKOUPANEL_UPDATE_TARGET_SHA="$SOURCE_SHA" \
 "$STAGE/bin/yakoupanel-bootstrap" --config /etc/yakoupanel/config.toml update --force --from-source
 
 log "فحص الإصدار والخدمات"
