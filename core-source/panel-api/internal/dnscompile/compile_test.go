@@ -186,9 +186,10 @@ func TestCompile_IncludesManagedChildDelegationNS(t *testing.T) {
 	for _, rec := range got {
 		seen[rec.Name+"|"+rec.Type+"|"+rec.Content] = true
 	}
+	// Compile expands owner labels into absolute FQDNs for PowerDNS.
 	for _, want := range []string{
-		"shop|NS|ns1.example.com",
-		"shop|NS|ns2.example.net",
+		"shop.example.com|NS|ns1.example.com",
+		"shop.example.com|NS|ns2.example.net",
 	} {
 		if !seen[want] {
 			t.Errorf("compiled zone is missing child delegation record %q: %#v", want, got)
