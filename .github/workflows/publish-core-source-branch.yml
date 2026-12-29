@@ -1,0 +1,38 @@
+name: Publish YakouPanel source branch
+
+on:
+  push:
+    branches:
+      - yakoupanel-v2.1-performance-reliability
+    paths:
+      - core-source/**
+      - .github/workflows/publish-core-source-branch.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: yakoupanel-core-source-branch
+  cancel-in-progress: false
+
+jobs:
+  publish-source-root:
+    name: Mirror core-source to updater branch root
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout engineering branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Publish core source at the updater branch root
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git fetch origin yakoupanel-core-source
+          SOURCE_TREE="$(git rev-parse "${GITHUB_SHA}:core-source")"
+          PARENT="$(git rev-parse refs/remotes/origin/yakoupanel-core-source)"
+          COMMIT="$(printf 'source: sync core-source from %s\\n' "$GITHUB_SHA" | git -c user.name='YakouPanel Source Bot' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$SOURCE_TREE" -p "$PARENT")"
+          git push origin "$COMMIT:refs/heads/yakoupanel-core-source"
+          echo "Published core source commit: $COMMIT"
