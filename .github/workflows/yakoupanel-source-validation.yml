@@ -92,6 +92,17 @@ jobs:
           df -h "$HOME" "$RUNNER_TEMP"
           df -i "$HOME" "$RUNNER_TEMP"
 
+      - name: Test and compile the modified YakouPanel source tree
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd core-source
+          export GOTOOLCHAIN=local
+          export GOFLAGS="-p=2 -mod=readonly"
+          go test ./panel-agent/internal/commands ./panel-api/internal/apps
+          go build -trimpath -o "$RUNNER_TEMP/yakoupanel-panel" ./panel-api/cmd/server
+          go build -trimpath -o "$RUNNER_TEMP/yakoupanel-agent" ./panel-agent/cmd/yakoupanel-agent
+
       - name: Run the release full build and automated checks
         shell: bash
         run: |
