@@ -27,6 +27,42 @@ import (
 const canonicalRepoURL = "https://github.com/aodevcompany-arch/YakouPanel.git"
 const canonicalRepoBranch = "yakoupanel-core-source"
 
+// isCanonicalYakouPanelCheckout is the explicit allow-list for updating a
+// local-source release. The local-release marker is not ignored globally:
+// updates are allowed only after the operator has connected this root-layout
+// checkout to the exact YakouPanel repository and the required source files
+// are present. A checkout still pointing at a local mirror or upstream is
+// refused, so the marker cannot silently authorize a different project.
+func isCanonicalYakouPanelCheckout(repoDir string) bool {
+	if repoDir == "" || !filepath.IsAbs(repoDir) {
+		return false
+	}
+	out, err := gitRootCmd(repoDir, "remote", "get-url", "origin").Output()
+	if err != nil {
+		return false
+	}
+	origin := strings.TrimSpace(string(out))
+	normalize := func(value string) string {
+		value = strings.TrimSuffix(strings.TrimSpace(value), "/")
+		return strings.TrimSuffix(value, ".git")
+	}
+	if normalize(origin) != normalize(canonicalRepoURL) {
+		return false
+	}
+	for _, rel := range []string{
+		"install.sh",
+		filepath.Join("panel-api", "cmd", "server", "update.go"),
+		filepath.Join("panel-agent", "cmd", "yakoupanel-agent", "main.go"),
+		filepath.Join("panel-ui", "package.json"),
+	} {
+		info, err := os.Lstat(filepath.Join(repoDir, rel))
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+	}
+	return true
+}
+
 // goBuildHome holds the Go build and module caches for root builds. It sits
 // outside the checkout so that nothing the service user writes feeds a root
 // build cache.
