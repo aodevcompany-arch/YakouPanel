@@ -109,6 +109,15 @@ jobs:
           export GOFLAGS="-p=2 -mod=readonly"
           go test ./panel-agent/internal/commands ./panel-api/internal/apps
           go test ./panel-api/internal/api -run '^TestResolveApplicationPHPVersion
+      - name: Test DNS child-zone delegation
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd core-source
+          export GOTOOLCHAIN=local
+          export GOFLAGS="-p=2 -mod=readonly"
+          go test ./panel-api/internal/dnscompile ./panel-api/internal/reconciler -run 'TestCompile_IncludesManagedChildDelegationNS|TestDesiredSubdomainDelegation|TestIsDirectSubdomainName|TestNormalizeDNSHost' -count=1
+
       - name: Build modified YakouPanel binaries
         shell: bash
         run: |
