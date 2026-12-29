@@ -30,7 +30,9 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash -n core-source/scripts/install-update.sh
+          for script in core-source/bootstrap.sh core-source/install.sh core-source/scripts/install-update.sh; do
+            bash -n "$script"
+          done
           test -z "$(gofmt -l core-source/panel-api/cmd/server/update.go core-source/panel-api/cmd/server/release_channel.go core-source/panel-api/cmd/server/release_channel_test.go)"
           git diff --check
 
@@ -208,3 +210,139 @@ jobs:
             ~/yakou-npm-cache/_logs/*.log
           if-no-files-found: ignore
           retention-days: 14
+
+  publish_installable_release:
+    name: Build and publish the YakouPanel 2.1.0 RC1 install bundle
+    needs: verify
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v2.1-rc1]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Go 1.27.3
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache-dependency-path: core-source/go.sum
+
+      - name: Install Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: core-source/panel-ui/package-lock.json
+
+      - name: Resolve the exact RC source commit
+        shell: bash
+        env:
+          SOURCE_TAG: v2.1.0-rc1
+        run: |
+          set -Eeuo pipefail
+          git fetch origin --tags --force
+          SOURCE_SHA=""
+          for attempt in $(seq 1 60); do
+            SOURCE_SHA="$(git rev-parse --verify --quiet "refs/tags/${SOURCE_TAG}^{commit}" || true)"
+            [[ -n "$SOURCE_SHA" ]] && break
+            sleep 5
+            git fetch origin --tags --force
+          done
+          [[ -n "$SOURCE_SHA" ]] || { echo "RC source tag was not published by the verification job"; exit 1; }
+          SHORT_SHA="$(git rev-parse --short=9 "$SOURCE_SHA")"
+          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
+
+      - name: Build the self-contained release bundle
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          WORKTREE="$RUNNER_TEMP/yakoupanel-rc-source"
+          git worktree add --detach "$WORKTREE" "$SOURCE_SHA"
+          echo "WORKTREE=$WORKTREE" >> "$GITHUB_ENV"
+          (
+            cd "$WORKTREE"
+            FULL_SHA="$SOURCE_SHA" SHORT_SHA="$SHORT_SHA" \
+              GOTOOLCHAIN=local GOFLAGS="-p=2 -mod=readonly" GOWORK=off \
+              tools/build-release.sh
+            tar -tzf "dist/yakoupanel-release-${SHORT_SHA}.tar.gz" >/dev/null
+            (cd dist && sha256sum -c "yakoupanel-release-${SHORT_SHA}.tar.gz.sha256")
+          )
+
+      - name: Publish the immutable GitHub pre-release and assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -Eeuo pipefail
+          API="https://api.github.com/repos/${GH_REPOSITORY}"
+          REPO_WEB="https://github.com/${GH_REPOSITORY}"
+          RELEASE_TAG="release-${SHORT_SHA}"
+          TARBALL="${WORKTREE}/dist/yakoupanel-release-${SHORT_SHA}.tar.gz"
+          CHECKSUM="${TARBALL}.sha256"
+          [[ -s "$TARBALL" && -s "$CHECKSUM" ]]
+
+          auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          release_json="$(curl -fsSL "${auth[@]}" "${API}/releases/tags/${RELEASE_TAG}" 2>/dev/null || true)"
+          if [[ -z "$release_json" ]]; then
+            payload="$(python3 - "$RELEASE_TAG" "$SOURCE_SHA" <<'PY'
+          import json, sys
+          tag, sha = sys.argv[1:]
+          print(json.dumps({
+              "tag_name": tag,
+              "target_commitish": sha,
+              "name": f"YakouPanel 2.1.0 RC1 ({tag})",
+              "body": (
+                  "Pre-release install bundle for YakouPanel 2.1.0 Release Candidate 1.\\n\\n"
+                  f"Built from source commit {sha}.\\n\\n"
+                  "This is not a production-certified stable release. The bootstrap verifies "
+                  "the SHA-256 sidecar and checks the release tag against the embedded MANIFEST."
+              ),
+              "draft": False,
+              "prerelease": True,
+              "make_latest": "false"
+          }))
+          PY
+          )"
+            release_json="$(curl -fsSL -X POST "${auth[@]}" -H "Content-Type: application/json" --data "$payload" "${API}/releases")"
+          fi
+
+          RELEASE_ID="$(python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("prerelease") is True; print(d["id"])' <<<"$release_json")"
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
+
+          # The release tag must resolve to the exact source commit used by the build.
+          git fetch origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}" || true
+          RELEASE_SHA="$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}" || true)"
+          [[ -n "$RELEASE_SHA" && "$RELEASE_SHA" == "$SOURCE_SHA" ]] || {
+            echo "Release tag ${RELEASE_TAG} does not point to the source commit ${SOURCE_SHA}."
+            exit 1
+          }
+
+          ensure_asset() {
+            local name="$1" file="$2" content_type="$3"
+            local assets_json existing tmp
+            assets_json="$(curl -fsSL "${auth[@]}" "${API}/releases/${RELEASE_ID}/assets?per_page=100")"
+            existing="$(python3 -c 'import json,sys; name=sys.argv[1]; items=json.load(sys.stdin); print(next((str(x["id"]) for x in items if x.get("name")==name), ""))' "$name" <<<"$assets_json")"
+            if [[ -n "$existing" ]]; then
+              tmp="$RUNNER_TEMP/existing-${name}"
+              curl -fsSL "${REPO_WEB}/releases/download/${RELEASE_TAG}/${name}" -o "$tmp"
+              cmp -s "$file" "$tmp" || { echo "Existing immutable release asset differs: ${name}"; exit 1; }
+              rm -f "$tmp"
+              echo "verified existing asset ${name}"
+              return
+            fi
+            curl -fsSL -X POST "${auth[@]}" -H "Content-Type: ${content_type}" \
+              --data-binary "@${file}" \
+              "https://uploads.github.com/repos/${GH_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${name}" >/dev/null
+            echo "uploaded ${name}"
+          }
+
+          ensure_asset "yakoupanel-release-${SHORT_SHA}.tar.gz" "$TARBALL" "application/gzip"
+          ensure_asset "yakoupanel-release-${SHORT_SHA}.tar.gz.sha256" "$CHECKSUM" "text/plain"
+
+          assets_json="$(curl -fsSL "${auth[@]}" "${API}/releases/${RELEASE_ID}/assets?per_page=100")"
+          python3 -c 'import json,sys; short=sys.argv[1]; names={x.get("name") for x in json.load(sys.stdin)}; required={f"yakoupanel-release-{short}.tar.gz",f"yakoupanel-release-{short}.tar.gz.sha256"}; missing=required-names; missing and sys.exit("missing assets: "+", ".join(sorted(missing))); print("release assets verified")' "$SHORT_SHA" <<<"$assets_json"
+          echo "Published pre-release ${RELEASE_TAG} from ${SOURCE_SHA}"

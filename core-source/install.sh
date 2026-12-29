@@ -1,27 +1,24 @@
 #!/usr/bin/env bash
 #
-# YakouPanel Panel installer — Phase 1 scope.
+# YakouPanel 2.1.0 RC1 — full fresh-server installer.
 #
-# What it does on a fresh Debian 13 or Ubuntu 24.04 root shell:
-#   1. Installs base OS packages (git, curl, ca-certificates, build-essential).
-#   2. Installs Go 1.25.1 into /usr/local/go (idempotent).
-#   3. Creates a `yakoupanel` system user (no login) + /opt/yakoupanel-panel state dir.
-#   4. Clones (or pulls) https://github.com/aodevcompany-arch/YakouPanel
-#      into /opt/yakoupanel-panel. If the repo is private, pass a Gitea token via
-#      YAKOUPANEL_GITHUB_TOKEN env var or the first positional arg.
-#   5. Builds panel-api and installs the binary at /usr/local/bin/yakoupanel-panel.
-#   6. Writes + starts the `yakoupanel-panel.service` systemd unit bound to
-#      127.0.0.1:8443 (configurable via PANEL_ADDR in /etc/yakoupanel/panel.env).
-#   7. Smoke-tests GET /health.
+# Supported hosts: Debian 13 (Trixie) and Ubuntu 24.04 (Noble), with root
+# access and systemd. The core provisions nginx, PHP-FPM, MariaDB, Redis,
+# Kratos, the YakouPanel panel/agent and the React control panel. Optional
+# modules are selected with YAKOUPANEL_MODULES:
+#   dns, mail, security, docker, docker_apps, python_apps, postgres, quota, api
 #
-# Later phases (2+) will extend this file to provision MariaDB, build the
-# React SPA, install nginx, wire SSL, etc. For now this is deliberately
-# scoped to what Phase 1 actually ships.
+# Use bootstrap.sh for the prebuilt, SHA-256-verified release bundle. Running
+# install.sh directly is the source-build path and compiles on the VPS.
 #
-# Usage (public repo):
-#   curl -fsSL https://raw.githubusercontent.com/aodevcompany-arch/YakouPanel/main/install.sh | bash
+# Prebuilt RC install:
+#   curl -fsSL https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc1/bootstrap.sh | sudo env YAKOUPANEL_RELEASE_TAG=release-<short> bash
+#
+# Direct source install:
+#   YAKOUPANEL_RELEASE_CHANNEL=development YAKOUPANEL_REPO_BRANCH=yakoupanel-core-source bash install.sh
 #
 # Flags (all optional, can be combined):
+
 #   --hostname <fqdn>  Server hostname; skips the TTY prompt. Equivalent
 #                      to setting YAKOUPANEL_HOSTNAME. --hostname=<fqdn> also works.
 #   --token <github>   Private-repo access token. Equivalent to
@@ -1639,9 +1636,9 @@ print_banner() {
 ============================================================
               Y A K O U P A N E L
                WORLD EDITION 2026
-                  Release 1.2.0-beta.1 · APPS · RESELLER · ENTERPRISE SECURITY · NAT PRO
+                  Release 2.1.0-rc1 · APPS · RESELLER · ENTERPRISE SECURITY · NAT PRO
 ============================================================
-         Professional Web Hosting Control Panel
+       Professional Hosting & Server Management
 BANNER
   printf '\033[0m\n'
 }
@@ -7333,7 +7330,7 @@ sync_app_catalogs() {
 build_backend() {
   _log "building panel-api + yakoupanel-agent"
   local version full_sha btime
-  version="1.2.0-beta.1"
+  version="2.1.0-rc1"
   full_sha="$(root_git rev-parse HEAD)"
   # GH #731: with prebuilt binaries the version must come from the release, not
   # from the clone -- the clone tracks the branch and can already be ahead of the
