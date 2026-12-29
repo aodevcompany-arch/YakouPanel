@@ -3185,6 +3185,17 @@ func (r *Reconciler) reconcileDNSZone(ctx context.Context, domain *models.Domain
 		r.log.Error("list records failed", "zone", zone.Name, "err", err)
 		return
 	}
+
+	// YakouPanel: automatically publish managed NS delegation records in a
+	// panel-hosted parent zone for each verified, direct child zone. Manual
+	// DNS data at the child owner always wins; external parent DNS is not
+	// touched by this reconciler.
+	records, err = r.reconcileSubdomainDelegations(ctx, domain, zone, records, srv)
+	if err != nil {
+		r.log.Error("subdomain DNS delegation reconcile failed", "zone", zone.Name, "err", err)
+		return
+	}
+
 	compiled := dnscompile.Compile(zone, records, srv)
 
 	// Derive AXFR and NOTIFY lists from ServerSettings (ns2 + the secondary
