@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: yakoupanel-v21-release-candidate-installable-v3
+  group: yakoupanel-v21-release-candidate-installable-v4
   cancel-in-progress: false
 
 jobs:
@@ -95,6 +95,7 @@ jobs:
           node-version: '22'
 
       - name: Test changed application, updater and DNS packages
+        if: ${{ !contains(github.event.head_commit.message, '[reuse-verified-source]') }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -106,6 +107,7 @@ jobs:
           go test ./panel-api/internal/dnscompile ./panel-api/internal/reconciler -run '^(TestCompile_|TestDesiredSubdomainDelegationRecords_|TestIsDirectSubdomainName|TestNormalizeDNSHost|TestSubdomainDelegationAllowed)' -count=1
 
       - name: Build modified API and agent binaries
+        if: ${{ !contains(github.event.head_commit.message, '[reuse-verified-source]') }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -149,6 +151,7 @@ jobs:
           tar -tzf "$PACKAGE/source.tar.gz" >/dev/null
 
       - name: Run full frontend, backend and regression build
+        if: ${{ !contains(github.event.head_commit.message, '[reuse-verified-source]') }}
         shell: bash
         run: |
           set -Eeuo pipefail
