@@ -13,7 +13,7 @@
 | RAM | 2 GB | 4 GB+ |
 | Disk | 20 GB | 40 GB+ SSD |
 | CPU | 1 vCPU | 2 vCPU+ |
-| Network | Public IPv4; inbound ports 22, 25, 53, 80, 443, 465, 587, 993 and 995 | Outbound 53/udp and 53/tcp |
+| Network | Public IPv4; inbound ports 22, 25, 53, 80, 443, 8443, 465, 587, 993 and 995 | Outbound 53/udp and 53/tcp |
 | OS | Fresh Debian 13 or Ubuntu 24.04 | — |
 
 The installer checks the OS, root access, systemd, CPU, memory and available disk before making system changes. On small VPS plans it provisions swap and limits build parallelism to reduce out-of-memory failures.
