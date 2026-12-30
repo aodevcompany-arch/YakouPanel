@@ -163,19 +163,20 @@ jobs:
           git config user.name "YakouPanel Release Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          EXPECTED_SYNC_MESSAGE="source: sync YakouPanel core source from $GITHUB_SHA"
           SOURCE_SHA=""
           for attempt in $(seq 1 90); do
-            git fetch origin yakoupanel-core-source
-            SOURCE_SHA="$(git rev-parse refs/remotes/origin/yakoupanel-core-source)"
-            SOURCE_MESSAGE="$(git log -1 --format=%s "$SOURCE_SHA")"
-            if [[ "$SOURCE_MESSAGE" == "source: sync YakouPanel core source from $GITHUB_SHA" ]]; then
+            # Explicit refspec refreshes the remote-tracking ref on every attempt.
+            git fetch origin "+refs/heads/yakoupanel-core-source:refs/remotes/origin/yakoupanel-core-source"
+            BRANCH_SHA="$(git rev-parse --verify --quiet refs/remotes/origin/yakoupanel-core-source || true)"
+            if [[ -n "$BRANCH_SHA" ]] && git log "$BRANCH_SHA" --format=%s | grep -Fxq "$EXPECTED_SYNC_MESSAGE"; then
+              SOURCE_SHA="$BRANCH_SHA"
               break
             fi
-            SOURCE_SHA=""
             sleep 5
           done
           [[ -n "$SOURCE_SHA" ]] || {
-            echo "Timed out waiting for the matching YakouPanel source mirror."
+            echo "Timed out waiting for the source mirror commit: $EXPECTED_SYNC_MESSAGE"
             exit 1
           }
           git cat-file -e "$SOURCE_SHA:scripts/install-update.sh"
@@ -186,18 +187,34 @@ jobs:
             cd "$WORKTREE"
             sha256sum scripts/install-update.sh > scripts/install-update.sh.sha256
             git add scripts/install-update.sh.sha256
-            git commit -m "release: add updater SHA-256 for $RELEASE_TAG"
-            git push origin HEAD:refs/heads/yakoupanel-core-source
+            if ! git diff --cached --quiet; then
+              git commit -m "release: add updater SHA-256 for $RELEASE_TAG"
+              if ! git push origin HEAD:refs/heads/yakoupanel-core-source; then
+                echo "Push raced with another release job; checking the remote checksum."
+              fi
+            fi
           )
-          git fetch origin yakoupanel-core-source
+          git fetch origin "+refs/heads/yakoupanel-core-source:refs/remotes/origin/yakoupanel-core-source"
           RELEASE_SHA="$(git rev-parse refs/remotes/origin/yakoupanel-core-source)"
+          EXPECTED_HASH="$(git show "$RELEASE_SHA:scripts/install-update.sh.sha256" | awk '{print $1}')"
+          ACTUAL_HASH="$(git show "$RELEASE_SHA:scripts/install-update.sh" | sha256sum | awk '{print $1}')"
+          [[ -n "$EXPECTED_HASH" && "$EXPECTED_HASH" == "$ACTUAL_HASH" ]] || {
+            echo "Updater checksum on source branch does not match the updater script."
+            exit 1
+          }
 
           if git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Release tag already exists: $RELEASE_TAG"
-            exit 1
+            git fetch origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+            EXISTING_RELEASE_SHA="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+            [[ "$EXISTING_RELEASE_SHA" == "$RELEASE_SHA" ]] || {
+              echo "Release tag $RELEASE_TAG exists at a different source commit."
+              exit 1
+            }
+            echo "Release tag already exists at the expected commit: $RELEASE_TAG"
+          else
+            git tag -a "$RELEASE_TAG" "$RELEASE_SHA" -m "YakouPanel 2.1.0 Release Candidate 1"
+            git push origin "refs/tags/$RELEASE_TAG"
           fi
-          git tag -a "$RELEASE_TAG" "$RELEASE_SHA" -m "YakouPanel 2.1.0 Release Candidate 1"
-          git push origin "refs/tags/$RELEASE_TAG"
           echo "Published $RELEASE_TAG at $RELEASE_SHA"
 
       - name: Upload logs
