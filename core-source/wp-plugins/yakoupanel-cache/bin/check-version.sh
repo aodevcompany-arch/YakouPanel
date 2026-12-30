@@ -15,7 +15,7 @@ die() {
 
 header_version="$(awk -F: '/^[[:space:]]*\*[[:space:]]*Version:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' "$MAIN_FILE")"
 stable_tag="$(awk -F: '/^Stable tag:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' "$README_FILE")"
-constant_version="$(awk -F"'" '/YAKOUPANEL_CACHE_VERSION/ {print $4; exit}' "$MAIN_FILE")"
+constant_version="$(awk -F"'" '/define\(/ && /YAKOUPANEL_CACHE_VERSION/ {print $4; exit}' "$MAIN_FILE")"
 
 [[ -n "$header_version" ]] || die "Plugin header Version is missing."
 [[ -n "$stable_tag" ]] || die "readme.txt Stable tag is missing."
