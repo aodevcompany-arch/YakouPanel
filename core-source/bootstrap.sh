@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # YakouPanel Panel TUI bootstrap (M353 / GH #353).
 #
-#   curl -fsSL https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc1/bootstrap.sh | sudo env YAKOUPANEL_RELEASE_TAG=release-abcdef123 bash
+#   curl -fsSL https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc2/bootstrap.sh | sudo env YAKOUPANEL_RELEASE_TAG=release-abcdef123 bash
 #
 # Downloads the current stable release's sha256-verified tarball, extracts the
 # prebuilt yakoupanel-installer binary + install.sh, and launches the Bubble Tea

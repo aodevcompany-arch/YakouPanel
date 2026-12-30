@@ -20,7 +20,7 @@ The installer checks the OS, root access, systemd, CPU, memory and available dis
 
 For mail delivery, configure the server's reverse-DNS/PTR record to match its hostname and confirm that the provider permits outbound TCP/25. DNS, MX, SPF, DKIM, DMARC and TLS records must match the domains you host.
 
-## YakouPanel 2.1.0 RC1 — fresh VPS installation
+## YakouPanel 2.1.0 RC2 — fresh VPS installation
 
 The current 2.1.0 package is a **pre-release candidate**, not a production-certified stable release. The release workflow publishes an immutable pre-release for the exact source commit. Find its asset tag on the [YakouPanel GitHub Releases page](https://github.com/aodevcompany-arch/YakouPanel/releases). The tag has the form `release-abcdef123`.
 
@@ -31,7 +31,7 @@ The bootstrap downloads the prebuilt Linux binaries and installer, verifies the 
 Replace `release-abcdef123` with the exact `release-<short-sha>` tag shown on the Releases page:
 
 ```bash
-curl -fsSL "https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc1/bootstrap.sh" \
+curl -fsSL "https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc2/bootstrap.sh" \
   | sudo env \
       YAKOUPANEL_RELEASE_TAG=release-abcdef123 \
       YAKOUPANEL_MODULES=dns,mail,security,docker,docker_apps,python_apps,postgres,quota,api \
@@ -47,7 +47,7 @@ The pinned RC bootstrap automatically selects the development release channel. D
 To open the installer interface and choose Minimal, Web host, Mail server, Full or Custom, omit `YAKOUPANEL_MODULES`:
 
 ```bash
-curl -fsSL "https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc1/bootstrap.sh" \
+curl -fsSL "https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc2/bootstrap.sh" \
   | sudo env YAKOUPANEL_RELEASE_TAG=release-abcdef123 bash
 ```
 
@@ -56,7 +56,7 @@ curl -fsSL "https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc1/
 For a source build on the VPS instead of the prebuilt release bundle:
 
 ```bash
-curl -fsSL "https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc1/install.sh" \
+curl -fsSL "https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc2/install.sh" \
   | sudo env YAKOUPANEL_RELEASE_CHANNEL=development \
       YAKOUPANEL_REPO_BRANCH=yakoupanel-core-source \
       YAKOUPANEL_MODULES=dns,mail,security,docker,docker_apps,python_apps,postgres,quota,api \

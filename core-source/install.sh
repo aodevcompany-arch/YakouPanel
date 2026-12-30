@@ -12,7 +12,7 @@
 # install.sh directly is the source-build path and compiles on the VPS.
 #
 # Prebuilt RC install:
-#   curl -fsSL https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc1/bootstrap.sh | sudo env YAKOUPANEL_RELEASE_TAG=release-<short> bash
+#   curl -fsSL https://cdn.jsdelivr.net/gh/aodevcompany-arch/YakouPanel@v2.1.0-rc2/bootstrap.sh | sudo env YAKOUPANEL_RELEASE_TAG=release-<short> bash
 #
 # Direct source install:
 #   YAKOUPANEL_RELEASE_CHANNEL=development YAKOUPANEL_REPO_BRANCH=yakoupanel-core-source bash install.sh
@@ -1636,7 +1636,7 @@ print_banner() {
 ============================================================
               Y A K O U P A N E L
                WORLD EDITION 2026
-                  Release 2.1.0-rc1 · APPS · RESELLER · ENTERPRISE SECURITY · NAT PRO
+                  Release 2.1.0-rc2 · APPS · RESELLER · ENTERPRISE SECURITY · NAT PRO
 ============================================================
        Professional Hosting & Server Management
 BANNER
@@ -7330,7 +7330,7 @@ sync_app_catalogs() {
 build_backend() {
   _log "building panel-api + yakoupanel-agent"
   local version full_sha btime
-  version="2.1.0-rc1"
+  version="2.1.0-rc2"
   full_sha="$(root_git rev-parse HEAD)"
   # GH #731: with prebuilt binaries the version must come from the release, not
   # from the clone -- the clone tracks the branch and can already be ahead of the
