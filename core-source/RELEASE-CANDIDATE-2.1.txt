@@ -1,4 +1,4 @@
-YakouPanel 2.1.0 Release Candidate 2
+YakouPanel 2.1.0 Release Candidate 3
 
 Product: YakouPanel
 GPS product: YakouGPS

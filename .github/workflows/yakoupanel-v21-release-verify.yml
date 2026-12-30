@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: yakoupanel-v21-release-candidate-installable-v6
+  group: yakoupanel-v21-release-candidate-installable-v7
   cancel-in-progress: false
 
 jobs:
@@ -159,10 +159,10 @@ jobs:
           bash build-check.sh --full
 
       - name: Publish guarded RC tag and updater checksum
-        if: success() && contains(github.event.head_commit.message, '[publish-v2.1-rc2]')
+        if: success() && contains(github.event.head_commit.message, '[publish-v2.1-rc3]')
         shell: bash
         env:
-          RELEASE_TAG: v2.1.0-rc2
+          RELEASE_TAG: v2.1.0-rc3
         run: |
           set -Eeuo pipefail
           git config user.name "YakouPanel Release Bot"
@@ -227,7 +227,7 @@ jobs:
             }
             echo "Release tag already exists at the expected commit: $RELEASE_TAG"
           else
-            git tag -a "$RELEASE_TAG" "$RELEASE_SHA" -m "YakouPanel 2.1.0 Release Candidate 2"
+            git tag -a "$RELEASE_TAG" "$RELEASE_SHA" -m "YakouPanel 2.1.0 Release Candidate 3"
             git push origin "refs/tags/$RELEASE_TAG"
           fi
           echo "Published $RELEASE_TAG at $RELEASE_SHA"
@@ -246,7 +246,7 @@ jobs:
   publish_installable_release:
     name: Build and publish the YakouPanel 2.1.0 RC1 install bundle
     needs: verify
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v2.1-rc2]')
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v2.1-rc3]')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -271,7 +271,7 @@ jobs:
       - name: Resolve the exact RC source commit
         shell: bash
         env:
-          SOURCE_TAG: v2.1.0-rc2
+          SOURCE_TAG: v2.1.0-rc3
         run: |
           set -Eeuo pipefail
           git fetch origin --tags --force
@@ -328,7 +328,7 @@ jobs:
               "target_commitish": sha,
               "name": f"YakouPanel 2.1.0 RC1 ({tag})",
               "body": (
-                  "Pre-release install bundle for YakouPanel 2.1.0 Release Candidate 2.\\n\\n"
+                  "Pre-release install bundle for YakouPanel 2.1.0 Release Candidate 3.\\n\\n"
                   f"Built from source commit {sha}.\\n\\n"
                   "This is not a production-certified stable release. The bootstrap verifies "
                   "the SHA-256 sidecar and checks the release tag against the embedded MANIFEST."

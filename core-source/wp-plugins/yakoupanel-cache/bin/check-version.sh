@@ -13,7 +13,7 @@ die() {
 [[ -f "$MAIN_FILE" ]] || die "Missing plugin main file: $MAIN_FILE"
 [[ -f "$README_FILE" ]] || die "Missing plugin readme: $README_FILE"
 
-header_version="$(awk -F: '/^[[:space:]]*\\*[[:space:]]*Version:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' "$MAIN_FILE")"
+header_version="$(awk -F: '/^[[:space:]]*\*[[:space:]]*Version:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' "$MAIN_FILE")"
 stable_tag="$(awk -F: '/^Stable tag:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' "$README_FILE")"
 constant_version="$(awk -F"'" '/YAKOUPANEL_CACHE_VERSION/ {print $4; exit}' "$MAIN_FILE")"
 
@@ -21,7 +21,7 @@ constant_version="$(awk -F"'" '/YAKOUPANEL_CACHE_VERSION/ {print $4; exit}' "$MA
 [[ -n "$stable_tag" ]] || die "readme.txt Stable tag is missing."
 [[ -n "$constant_version" ]] || die "YAKOUPANEL_CACHE_VERSION constant is missing."
 
-[[ "$header_version" =~ ^[0-9]+(\\.[0-9A-Za-z+-]+)*$ ]] || die "Invalid plugin version: $header_version"
+[[ "$header_version" =~ ^[0-9]+(\.[0-9A-Za-z+-]+)*$ ]] || die "Invalid plugin version: $header_version"
 [[ "$header_version" == "$stable_tag" ]] || die "Plugin header version ($header_version) does not match readme Stable tag ($stable_tag)."
 [[ "$header_version" == "$constant_version" ]] || die "Plugin header version ($header_version) does not match YAKOUPANEL_CACHE_VERSION ($constant_version)."
 
