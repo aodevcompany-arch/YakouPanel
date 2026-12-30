@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: yakoupanel-v21-release-candidate
+  group: yakoupanel-v21-release-candidate-installable
   cancel-in-progress: false
 
 jobs:
@@ -163,7 +163,12 @@ jobs:
           git config user.name "YakouPanel Release Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          EXPECTED_SYNC_MESSAGE="source: sync YakouPanel core source from $GITHUB_SHA"
+          CORE_SOURCE_SHA="$(git log -1 --format=%H "$GITHUB_SHA" -- core-source)"
+          [[ -n "$CORE_SOURCE_SHA" ]] || {
+            echo "Could not identify the latest core-source commit for this release run."
+            exit 1
+          }
+          EXPECTED_SYNC_MESSAGE="source: sync YakouPanel core source from $CORE_SOURCE_SHA"
           SOURCE_SHA=""
           for attempt in $(seq 1 90); do
             # Explicit refspec refreshes the remote-tracking ref on every attempt.
