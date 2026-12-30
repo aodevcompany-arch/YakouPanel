@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: yakoupanel-v21-release-candidate-installable-v2
+  group: yakoupanel-v21-release-candidate-installable-v3
   cancel-in-progress: false
 
 jobs:
@@ -176,8 +176,13 @@ jobs:
             # Explicit refspec refreshes the remote-tracking ref on every attempt.
             git fetch origin "+refs/heads/yakoupanel-core-source:refs/remotes/origin/yakoupanel-core-source"
             BRANCH_SHA="$(git rev-parse --verify --quiet refs/remotes/origin/yakoupanel-core-source || true)"
-            if [[ -n "$BRANCH_SHA" ]] && git log "$BRANCH_SHA" --format=%s | grep -Fxq "$EXPECTED_SYNC_MESSAGE"; then
+            SOURCE_SYNC_MESSAGE=""
+            if [[ -n "$BRANCH_SHA" ]]; then
+              SOURCE_SYNC_MESSAGE="$(git log "$BRANCH_SHA" --format=%s --fixed-strings --grep="$EXPECTED_SYNC_MESSAGE" -n 1 || true)"
+            fi
+            if [[ "$SOURCE_SYNC_MESSAGE" == "$EXPECTED_SYNC_MESSAGE" ]]; then
               SOURCE_SHA="$BRANCH_SHA"
+              echo "Found matching source mirror commit in branch history."
               break
             fi
             sleep 5
