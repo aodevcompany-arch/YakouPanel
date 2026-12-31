@@ -1,0 +1,81 @@
+{
+  "product": "YakouPanel",
+  "source_release": "YakouPanel-V2.0-Unified-Native-RC1",
+  "source_archive": "source.tar.gz",
+  "source_archive_bytes": 14190363,
+  "source_archive_sha256": "d9ab5c51773a0d7ca0fb775d353102e960fcfc1651b126806dd2c74d362d90be",
+  "archive_format": "gzip-compressed POSIX tar",
+  "source_files_approx": 7009,
+  "parts": [
+    {
+      "file": "source.tar.gz.part00",
+      "bytes": 1048576,
+      "git_blob_sha1": "c73ab5fe3c7212f628618a0bdffcf33ac476587e"
+    },
+    {
+      "file": "source.tar.gz.part01",
+      "bytes": 1048576,
+      "git_blob_sha1": "338c6936e769457b3a833845cd664b448c662056"
+    },
+    {
+      "file": "source.tar.gz.part02",
+      "bytes": 1048576,
+      "git_blob_sha1": "16c2c2ca963dc19e30f319f8064fb8f718c72272"
+    },
+    {
+      "file": "source.tar.gz.part03",
+      "bytes": 1048576,
+      "git_blob_sha1": "9d1209aa6742dfc6d1bc3e60ad6a380c257e8402"
+    },
+    {
+      "file": "source.tar.gz.part04",
+      "bytes": 1048576,
+      "git_blob_sha1": "078acf278cadf44519ab69cd741e16bc9e5926ca"
+    },
+    {
+      "file": "source.tar.gz.part05",
+      "bytes": 1048576,
+      "git_blob_sha1": "4a87d622640ea55fe3464cdb06c05e776c3072cc"
+    },
+    {
+      "file": "source.tar.gz.part06",
+      "bytes": 1048576,
+      "git_blob_sha1": "ee4136bb57f4e3dcf1fe7d82d109dc219754966a"
+    },
+    {
+      "file": "source.tar.gz.part07",
+      "bytes": 1048576,
+      "git_blob_sha1": "5f89586178eb64b13823aa7d1cec4e00b87688fa"
+    },
+    {
+      "file": "source.tar.gz.part08",
+      "bytes": 1048576,
+      "git_blob_sha1": "20b6bad961ebf21bf5e89200d9380f4c9f23f440"
+    },
+    {
+      "file": "source.tar.gz.part09",
+      "bytes": 1048576,
+      "git_blob_sha1": "816537bfec67ad19777f36b9b75411a49554b68f"
+    },
+    {
+      "file": "source.tar.gz.part10",
+      "bytes": 1048576,
+      "git_blob_sha1": "5afe01b465d426651d52c5ede0cec34424925265"
+    },
+    {
+      "file": "source.tar.gz.part11",
+      "bytes": 1048576,
+      "git_blob_sha1": "816c198dc8fd60fdf1b6891b67d30a089bbfb85c"
+    },
+    {
+      "file": "source.tar.gz.part12",
+      "bytes": 1048576,
+      "git_blob_sha1": "d12f9b5eda33c19560368fb030401eae0923ab51"
+    },
+    {
+      "file": "source.tar.gz.part13",
+      "bytes": 558875,
+      "git_blob_sha1": "b302bfd53864bd52a5a14cdc89defcd20f47263a"
+    }
+  ]
+}

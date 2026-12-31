@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>yakouPanel</title>
+    <meta name="yakou-ui-edition" content="world-2026-enterprise-4">
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#2563eb" />
+    <!-- Browsers request /favicon.ico unprompted when no icon is declared, so
+         without these every page load logged two 404s in the console — the
+         first thing an operator sees on a brand-new panel. Point at the PWA
+         icons that already ship rather than adding another asset. -->
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/pwa-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icons/pwa-512.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <style>
+      html, body { margin: 0; padding: 0; }
+      body[data-theme="dark"] { background: #000; }
+      body[data-theme="light"] { background: #f5f5f5; }
+    </style>
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("yakoupanel.themeMode");
+          var mode = stored === "light" || stored === "dark"
+            ? stored
+            : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+          document.documentElement.setAttribute("data-theme", mode);
+          document.addEventListener("DOMContentLoaded", function () {
+            document.body.setAttribute("data-theme", mode);
+          });
+        } catch (e) { /* storage blocked — default light */ }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

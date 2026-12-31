@@ -1,0 +1,22 @@
+[Unit]
+Description=YakouPanel disk maintenance (prune dated Stalwart logs + stale nspawn images; refresh tenant disk-usage snapshots)
+Documentation=https://github.com/shukiv/jabali-panel/blob/main/install/systemd/disk-maintenance
+# No hard Requires=: the sweep is best-effort and each step no-ops when its
+# target is absent, so it must never fail the boot or wedge on a missing unit.
+After=yakoupanel-agent.service
+
+[Service]
+Type=oneshot
+# JAB-273: contain this all-tenant maintenance job in the resource-limited
+# yakoupanel-maintenance.slice (MemoryMax=50%, low CPU/IO weight) so a sweep can
+# never exhaust the box and lock the operator out of sshd; nice + idle IO keep
+# it yielding to tenants and the control plane.
+Slice=yakoupanel-maintenance.slice
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/local/libexec/yakoupanel/disk-maintenance
+StandardOutput=journal
+StandardError=journal
+# The script tolerates its own sub-failures (set -uo pipefail, no -e); a
+# non-zero exit here would only mean the script itself could not start.
+Restart=no

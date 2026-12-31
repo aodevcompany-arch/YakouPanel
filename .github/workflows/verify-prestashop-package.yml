@@ -1,0 +1,75 @@
+name: Verify official PrestaShop installer package
+
+on:
+  push:
+    branches:
+      - yakoupanel-v2.1-performance-reliability
+    paths:
+      - ".github/workflows/verify-prestashop-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download official PrestaShop Classic 9.2.2 package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y unzip
+          URL="https://assets.prestashop3.com/dst/edition/corporate/9.2.2-7.0/prestashop_edition_classic_version_9.2.2-7.0.zip?source=yakoupanel"
+          curl --fail --location --retry 4 --retry-all-errors --connect-timeout 20 --max-time 900 "$URL" -o "$RUNNER_TEMP/prestashop-9.2.2.zip"
+          test -s "$RUNNER_TEMP/prestashop-9.2.2.zip"
+          sha256sum "$RUNNER_TEMP/prestashop-9.2.2.zip" | tee "$RUNNER_TEMP/prestashop.sha256"
+          unzip -tq "$RUNNER_TEMP/prestashop-9.2.2.zip"
+          echo "PACKAGE=$RUNNER_TEMP/prestashop-9.2.2.zip" >> "$GITHUB_ENV"
+
+      - name: Verify official installer archive layout
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - "$PACKAGE" <<'PY'
+          import io, json, pathlib, sys, zipfile
+          outer_path = pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(outer_path) as outer:
+              names = outer.namelist()
+              print("OUTER_ENTRIES", json.dumps(names[:80], ensure_ascii=False))
+              inner_names = [n for n in names if pathlib.PurePosixPath(n).name == "prestashop.zip"]
+              if len(inner_names) != 1:
+                  raise SystemExit(f"expected one inner prestashop.zip, found {inner_names!r}")
+              inner_data = outer.read(inner_names[0])
+          with zipfile.ZipFile(io.BytesIO(inner_data)) as inner:
+              names = inner.namelist()
+              print("INNER_ENTRY_COUNT", len(names))
+              print("INNER_ENTRIES", json.dumps(names[:80], ensure_ascii=False))
+              required = ("install/index_cli.php", "app/", "classes/", "config/", "img/", "modules/")
+              missing = [p for p in required if p not in names and not any(n.startswith(p) for n in names)]
+              if missing:
+                  raise SystemExit(f"required PrestaShop installer paths missing: {missing!r}")
+              for name in names:
+                  p = pathlib.PurePosixPath(name)
+                  if p.is_absolute() or ".." in p.parts:
+                      raise SystemExit(f"unsafe inner archive path: {name!r}")
+          print("PRESTASHOP_PACKAGE_LAYOUT_OK")
+          PY
+
+      - name: Publish package checksum and layout summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## PrestaShop 9.2.2 official package verification"
+            echo
+            if [ -f "$RUNNER_TEMP/prestashop.sha256" ]; then
+              echo '---'
+              cat "$RUNNER_TEMP/prestashop.sha256"
+              echo '---'
+            else
+              echo "Package download/checksum did not complete."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

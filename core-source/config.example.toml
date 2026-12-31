@@ -1,0 +1,84 @@
+# YakouPanel Panel — example configuration.
+# Copy to /etc/yakoupanel/config.toml and edit. Environment variables override
+# anything set here (see panel-api/internal/config/config.go for the full
+# list of env-var names).
+
+# [server] is populated by install.sh on first install. It combines runtime
+# listen settings and server identity (hostname, public IPs, nameservers).
+# The panel reads these on first boot to seed the server_settings DB row;
+# the DB is the source of truth afterwards (see docs/adr/0002).
+#
+# Example populated block:
+#   [server]
+#   # M25 Step 4: panel-api listens on a Unix-domain socket; nginx
+#   # terminates TLS upstream on :8443. Use unix:/run/yakoupanel-panel/api.sock
+#   # for the new default. Legacy `127.0.0.1:8443` form still works
+#   # (panel-api detects the prefix and falls back to TCP + TLS).
+#   addr        = "unix:/run/yakoupanel-panel/api.sock"
+#   env         = "production"        # development | production
+#   hostname    = "panel.example.com"
+#   public_ipv4 = "203.0.113.10"
+#   public_ipv6 = "2001:db8::10"
+#   ns1_name    = "ns1.example.com"
+#   ns1_ipv4    = "203.0.113.10"
+#   ns2_name    = "ns2.example.com"
+#   ns2_ipv4    = "203.0.113.11"
+#
+# Any of these can be overridden via env vars at startup
+# (see panel-api/internal/config/config.go for the full mapping).
+
+[log]
+# debug | info | warn | error
+level = "info"
+
+# text | json. In production this is auto-upgraded to "json" unless you
+# explicitly set LOG_FORMAT=text.
+format = "text"
+
+[database]
+# MariaDB DSN. Unused in Phase 2; required in production from Phase 3.
+# Example:
+# M25 Step 6 default: dial MariaDB over its Debian-default Unix socket
+# (lower latency than TCP loopback; required after the M25.1 follow-up
+# enables `skip-networking`). TCP form remains supported.
+# url = "yakoupanel_panel:CHANGE_ME@unix(/var/run/mysqld/mysqld.sock)/yakoupanel_panel?parseTime=true&charset=utf8mb4&loc=UTC"
+# url = "mysql://yakoupanel_panel:CHANGE_ME@tcp(127.0.0.1:3306)/yakoupanel_panel?parseTime=true&charset=utf8mb4&loc=UTC"
+url = ""
+
+# Kratos identity provider — the only auth source since M20.
+# Fresh-install defaults point at loopback Kratos provisioned by install.sh.
+[auth.kratos]
+# Public URL of Kratos instance. The panel-api reverse-proxies /.ory/*
+# through this URL on behalf of the browser — the browser itself never
+# touches Kratos directly (cookies + same-origin design from M20). Set
+# via env KRATOS_PUBLIC_URL.
+#
+# As of M25 Step 3 the public endpoint binds a Unix-domain socket. Use
+# `unix:/run/yakoupanel-kratos/public.sock` to dial it from panel-api; the
+# http://127.0.0.1:4433 form still works if you've reverted Kratos to
+# TCP. For setups that front Kratos on a separate public hostname (rare),
+# set "https://auth.example.com" — the proxy code path supports any
+# http(s) URL.
+public_url = "unix:/run/yakoupanel-kratos/public.sock"
+
+# Admin URL of Kratos instance (reachable from panel-api only — never
+# exposed externally). Set via env KRATOS_ADMIN_URL.
+#
+# As of M25 Step 2 the admin endpoint binds a Unix-domain socket instead
+# of an all-interfaces TCP port. Use `unix:/run/yakoupanel-kratos/admin.sock`
+# to dial it. The http://127.0.0.1:4434 form still works if you've
+# overridden the systemd unit + kratos.yml back to TCP for some reason.
+admin_url = "unix:/run/yakoupanel-kratos/admin.sock"
+
+[agent]
+# Path to the yakoupanel-agent Unix socket. The panel user (yakoupanel group) needs
+# read+write access to the socket file and traverse access to its parent dir.
+socket_path = "/run/yakoupanel/agent.sock"
+# Per-call wall-clock ceiling. Short ops (agent.version) override this with
+# their own tighter deadline; this is the default for commands that don't.
+timeout     = "30s"
+
+[cors]
+# Origins allowed to hit the API from a browser. Empty = no CORS. Add your
+# SPA host here when the frontend ships (Phase 8).
+allowed_origins = []

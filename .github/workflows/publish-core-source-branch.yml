@@ -1,0 +1,51 @@
+name: Publish YakouPanel source branch
+
+on:
+  push:
+    branches:
+      - yakoupanel-v2.1-performance-reliability
+    paths:
+      - core-source/**
+      - .github/workflows/publish-core-source-branch.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: yakoupanel-core-source-branch
+  cancel-in-progress: false
+
+jobs:
+  publish-source-root:
+    name: Mirror core-source while preserving trusted updater workflows
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout engineering branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Publish application source and retain branch workflows
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git fetch origin yakoupanel-core-source
+          SOURCE_TREE="$(git rev-parse "${GITHUB_SHA}:core-source")"
+          PARENT="$(git rev-parse refs/remotes/origin/yakoupanel-core-source)"
+
+          # Materialize the source subtree as the deployment branch root.
+          # Exclude CI workflow files: they stay on this engineering branch
+          # and the updater branch does not need the workflows permission.
+          INDEX="$RUNNER_TEMP/yakoupanel-source.index"
+          rm -f "$INDEX"
+          GIT_INDEX_FILE="$INDEX" git read-tree "$SOURCE_TREE"
+          GIT_INDEX_FILE="$INDEX" git rm -r --cached --ignore-unmatch .github >/dev/null 2>&1 || true
+          FILTERED_TREE="$(GIT_INDEX_FILE="$INDEX" git write-tree)"
+          COMMIT="$(printf 'source: sync YakouPanel core source from %s\\n' "$GITHUB_SHA" |
+            git -c user.name='YakouPanel Source Bot' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit-tree "$FILTERED_TREE" -p "$PARENT")"
+          rm -f "$INDEX"
+          git push origin "$COMMIT:refs/heads/yakoupanel-core-source"
+          echo "Published YakouPanel source commit: $COMMIT"

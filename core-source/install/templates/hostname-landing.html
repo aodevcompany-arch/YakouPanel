@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>yakouPanel</title>
+
+  <style>
+    :root {
+      --bg: #f7f8fb;
+      --text: #111827;
+      --muted: #5f6877;
+      --soft: #e5e7eb;
+      --code-bg: #eef0f3;
+      --code-border: #d8dce3;
+      --button-bg: #111827;
+      --button-hover: #000000;
+      --white: #ffffff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+        "Segoe UI", Roboto, Arial, sans-serif;
+      background:
+        radial-gradient(circle at top, #ffffff 0%, var(--bg) 55%, #eef1f6 100%);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px;
+    }
+
+    .page {
+      width: 100%;
+      max-width: 760px;
+      text-align: center;
+      animation: fadeIn 0.6s ease-out;
+    }
+
+    .logo-card {
+      width: 104px;
+      height: 104px;
+      margin: 0 auto 34px;
+      border-radius: 20px;
+      background: var(--white);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow:
+        0 18px 45px rgba(15, 23, 42, 0.12),
+        0 2px 8px rgba(15, 23, 42, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+    }
+
+    .logo-card img {
+      width: 62px;
+      height: 62px;
+      object-fit: contain;
+      display: block;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(44px, 6vw, 68px);
+      line-height: 1;
+      letter-spacing: -0.5mm;
+      font-weight: 800;
+      color: #000000;
+    }
+
+    .divider {
+      width: 150px;
+      height: 4px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, transparent, #d7dce4, transparent);
+      margin: 24px auto 28px;
+    }
+
+    .content {
+      color: var(--muted);
+      font-size: 19px;
+      line-height: 1.8;
+      font-weight: 500;
+    }
+
+    .content p {
+      margin: 8px 0;
+    }
+
+    code {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 7px;
+      background: var(--code-bg);
+      border: 1px solid var(--code-border);
+      color: #374151;
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      font-size: 0.9em;
+      line-height: 1.4;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      white-space: nowrap;
+    }
+
+    .actions {
+      margin-top: 42px;
+    }
+
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      min-width: 300px;
+      min-height: 70px;
+      padding: 0 34px;
+      border-radius: 13px;
+      background: linear-gradient(180deg, #1f2937, var(--button-bg));
+      color: white;
+      text-decoration: none;
+      font-size: 20px;
+      font-weight: 700;
+      box-shadow:
+        0 16px 35px rgba(17, 24, 39, 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      transition:
+        transform 0.18s ease,
+        box-shadow 0.18s ease,
+        background 0.18s ease;
+    }
+
+    .button:hover {
+      transform: translateY(-2px);
+      background: linear-gradient(180deg, #111827, var(--button-hover));
+      box-shadow:
+        0 20px 45px rgba(17, 24, 39, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .button:active {
+      transform: translateY(0);
+    }
+
+    .button svg {
+      width: 24px;
+      height: 24px;
+      flex: 0 0 auto;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @media (max-width: 600px) {
+      body {
+        padding: 24px;
+      }
+
+      .logo-card {
+        width: 88px;
+        height: 88px;
+        border-radius: 18px;
+        margin-bottom: 28px;
+      }
+
+      .logo-card img {
+        width: 54px;
+        height: 54px;
+      }
+
+      .content {
+        font-size: 16px;
+        line-height: 1.7;
+      }
+
+      .button {
+        width: 100%;
+        min-width: 0;
+        min-height: 62px;
+        font-size: 18px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="page">
+<svg width="104" height="104" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="15" fill="#2563eb"/><path d="M16 18h9l7 14 7-14h9L36 40v10h-8V40z" fill="white"/><path d="M44 42h6v8h-6z" fill="#ff8a26"/></svg>
+
+    <h1>yakouPanel</h1>
+
+    <div class="divider"></div>
+
+    <div class="content">
+      <p>This server is running yakouPanel.</p>
+
+      <p>
+        The control panel is served on port <code>8443</code>.
+      </p>
+
+      <p>
+        Replace this page by dropping your own
+        <code>index.html</code>
+        or
+        <code>index.php</code>
+        in
+      </p>
+
+      <p>
+        <code>/var/www/__YAKOUPANEL_HOSTNAME__</code>.
+      </p>
+    </div>
+
+    <div class="actions">
+      <a class="button" href="https://__YAKOUPANEL_HOSTNAME__:8443">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M14 3h7v7M21 3l-9.5 9.5M10 5H6.2C5.08 5 4.52 5 4.09 5.22A2 2 0 0 0 3.22 6.1C3 6.52 3 7.08 3 8.2v9.6c0 1.12 0 1.68.22 2.1.19.38.5.69.87.88.43.22.99.22 2.11.22h9.6c1.12 0 1.68 0 2.1-.22.38-.19.69-.5.88-.88.22-.42.22-.98.22-2.1V14"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+
+        Open control panel
+      </a>
+    </div>
+  </main>
+</body>
+</html>
