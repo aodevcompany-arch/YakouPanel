@@ -15,6 +15,8 @@ from pathlib import Path
 import pwd
 import re
 import shutil
+import signal
+import select
 import stat
 import subprocess
 import sys
@@ -121,21 +123,171 @@ def verify_compose(app,spec):
     expect(refs==set(spec['volumes']),'Compose named volume references do not match: '+app)
     port='19083' if app=='traccar' else '19082'
     expect(any(str(x.get('published'))==port and x.get('host_ip')=='127.0.0.1' for x in c['services']['app'].get('ports',[]) if isinstance(x,dict)),'Local-only web binding not verified: '+app)
-def no_old_users(paths):
+def old_volume_holders(paths):
     needles=[str(p) for p in paths]
-    hits=set()
-    # Catch stale live-restore processes still using legacy bind mounts or files.
+    hits={}
+    # Catch stale live-restore processes using old bind mounts or files.
     for proc in Path('/proc').iterdir():
         if not proc.name.isdigit() or int(proc.name)==os.getpid():continue
+        reasons=set()
         try:
-            data=(proc/'mountinfo').read_text(errors='replace')
-            if any(n in data for n in needles):hits.add(proc.name)
+            text=(proc/'mountinfo').read_text(errors='replace')
+            if any(n in text for n in needles):reasons.add('mount')
+        except OSError:pass
+        try:
             for fd in (proc/'fd').iterdir():
                 try:target=os.readlink(fd)
                 except OSError:continue
-                if any(target==n or target.startswith(n+'/') for n in needles):hits.add(proc.name);break
+                if any(target==n or target.startswith(n+'/') for n in needles):reasons.add('file');break
         except OSError:pass
-    expect(not hits,'Old volume is still mounted/open by process(es) '+','.join(sorted(hits))+'; stop and take a consistent snapshot before copying')
+        if reasons:hits[int(proc.name)]=','.join(sorted(reasons))
+    return hits
+def no_old_users(paths):
+    hits=old_volume_holders(paths)
+    expect(not hits,'Old volume is still mounted/open by process(es) '+','.join(map(str,sorted(hits)))+'; stop and take a consistent snapshot before copying')
+CONTAINER_ID=re.compile(r'(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])')
+def normalize_image(name):
+    if not isinstance(name,str):return ''
+    name=name.removeprefix('docker.io/').removeprefix('library/')
+    return name
+def old_container_records(base=Path('/var/lib/docker/containers')):
+    records={}
+    for path in base.glob('*/config.v2.json'):
+        cid=path.parent.name
+        if not re.fullmatch(r'[0-9a-f]{64}',cid) or path.is_symlink() or path.parent.is_symlink() or path.stat().st_uid!=0:continue
+        try:
+            cfg=json.loads(path.read_text())
+            c=cfg.get('Config') or {};labels=c.get('Labels') or {}
+            app=(labels.get('com.docker.compose.project') or '').removeprefix('yakou-')
+            service=labels.get('com.docker.compose.service')
+            if app not in PROJECTS or service not in PROJECTS[app]['images']:continue
+            if labels.get('com.docker.compose.project')!=project(app):continue
+            name=cfg.get('Name','')
+            # Verify known operator-created project labels, name, ID and image.
+            if name.lstrip('/') not in (f'{project(app)}-{service}-1',f'{project(app)}_{service}_1'):continue
+            if cfg.get('ID',cid)!=cid or normalize_image(c.get('Image'))!=normalize_image(PROJECTS[app]['images'][service]):continue
+            mounts=cfg.get('MountPoints') or {}
+            expected={str(src_vol(app,v)) for v in PROJECTS[app]['volumes']}
+            if not any(isinstance(m,dict) and m.get('Source') in expected for m in mounts.values()):continue
+            raw_signal=c.get('StopSignal') or 'SIGTERM'
+            aliases={'15':'SIGTERM','2':'SIGINT','3':'SIGQUIT','28':'SIGWINCH','TERM':'SIGTERM','INT':'SIGINT','QUIT':'SIGQUIT','WINCH':'SIGWINCH'}
+            sig=aliases.get(str(raw_signal),raw_signal)
+            if service=='db':sig='SIGTERM'
+            if sig not in ('SIGTERM','SIGINT','SIGQUIT','SIGWINCH'):continue
+            pid=(cfg.get('State') or {}).get('Pid')
+            records[cid]={'name':name.lstrip('/'),'app':app,'service':service,
+                          'pid':pid if type(pid) is int and pid>1 else None,'signal':sig}
+        except (ValueError,TypeError,AttributeError,OSError):continue
+    return records
+def proc_info(pid):
+    p=Path('/proc')/str(pid)
+    try:
+        cgroup=(p/'cgroup').read_text()
+        status=(p/'status').read_text()
+        comm=(p/'comm').read_text().strip()
+        ids=set(CONTAINER_ID.findall(cgroup))
+        nsline=re.search(r'(?m)^NSpid:\s*([0-9 \t]+)$',status)
+        nspids=[int(x) for x in nsline.group(1).split()] if nsline else []
+        # Containerd shim is a helper, never signal it directly.
+        shim_ids=set()
+        if comm.startswith('containerd-shim'):
+            argv=(p/'cmdline').read_bytes().split(b'\0')
+            for i,arg in enumerate(argv[:-1]):
+                if arg==b'-id':
+                    candidate=argv[i+1].decode('ascii','ignore')
+                    if re.fullmatch(r'[0-9a-f]{64}',candidate):shim_ids.add(candidate)
+        return {'ids':ids,'shim_ids':shim_ids,'comm':comm,'init':len(nspids)>=2 and nspids[-1]==1}
+    except (OSError,ValueError):return None
+def task_pids():
+    # Docker CE normally uses the system containerd moby namespace. A task
+    # PID gives independent confirmation; stale config metadata alone is
+    # also checked against the exact cgroup and innermost namespace PID 1.
+    if not shutil.which('ctr'):return {}
+    try:out=run(['ctr','--namespace','moby','tasks','list'],timeout=12,label='Legacy containerd task inventory')
+    except Stop:return {}
+    result={}
+    for l in out.splitlines():
+        a=l.split()
+        if len(a)>=3 and re.fullmatch(r'[0-9a-f]{64}',a[0]) and a[1].isdigit() and a[2] in ('RUNNING','PAUSED'):
+            result[a[0]]=int(a[1])
+    return result
+def attribute_holders(holders,records,read_proc=proc_info):
+    known={};unknown={}
+    for pid,why in holders.items():
+        info=read_proc(pid)
+        if not info:continue # process disappeared between scans
+        direct=info['ids']&records.keys()
+        helper=info['shim_ids']&records.keys()
+        candidates=direct|helper
+        if len(candidates)==1:
+            cid=next(iter(candidates));known.setdefault(cid,[]).append(pid)
+        else:unknown[pid]=(info['comm'],why)
+    return known,unknown
+def verified_init(cid,rec,taskmap):
+    candidates={x for x in (rec['pid'],taskmap.get(cid)) if type(x) is int and x>1}
+    valid=[]
+    for pid in candidates:
+        info=proc_info(pid)
+        if info and info['init'] and info['ids']=={cid}:valid.append(pid)
+    expect(len(valid)==1,'Cannot prove exact container-init PID for '+rec['name']+'; no signal sent')
+    return valid[0]
+def stop_verified(cid,rec,taskmap):
+    pid=verified_init(cid,rec,taskmap)
+    expect(hasattr(os,'pidfd_open') and hasattr(signal,'pidfd_send_signal'),'Linux pidfd signalling unavailable')
+    try:fd=os.pidfd_open(pid,0)
+    except OSError:raise Stop('Container init exited or could not be opened: '+rec['name']) from None
+    try:
+        # Re-check the process identity *after* opening pidfd to prevent PID
+        # reuse races. Only the innermost PID 1 of this exact old container.
+        info=proc_info(pid)
+        expect(info and info['init'] and info['ids']=={cid},'Container identity changed before signalling')
+        say('Graceful stop '+rec['name']+' (verified init '+str(pid)+', '+rec['signal']+').')
+        try:signal.pidfd_send_signal(fd,getattr(signal,rec['signal']),None,0)
+        except ProcessLookupError:return
+        poll=select.poll();poll.register(fd,select.POLLIN)
+        expect(bool(poll.poll(180000 if rec['service']=='db' else 90000)),rec['name']+' did not exit gracefully; NO SIGKILL sent. Review before copying.')
+    finally:os.close(fd)
+def retire_orphans(paths,apply):
+    records=old_container_records()
+    holders=old_volume_holders(paths)
+    if not holders:say('No legacy volume holders remain.');return
+    known,unknown=attribute_holders(holders,records)
+    if unknown:
+        # Output only process name and reason, not cmdline/env or file contents.
+        for pid,(name,why) in sorted(unknown.items()):
+            safe_name=re.sub(r'[^A-Za-z0-9_. -]','?',name[:40])
+            say(f'Unverified volume holder PID {pid}: {safe_name} ({why})')
+        raise Stop('Unverified processes still use original volumes; no signals sent')
+    expect(known,'Volume holder identity not verified; retry inspection')
+    taskmap=task_pids()
+    # Preflight every container before sending any signal. No broad kill.
+    ordered=sorted(known,key=lambda cid:(records[cid]['service']=='db',records[cid]['name']))
+    for cid in ordered:
+        rec=records[cid];pid=verified_init(cid,rec,taskmap)
+        say(f"Verified orphan: {rec['name']} (init {pid}, {len(known[cid])} volume holder(s))")
+    if not apply:
+        raise Stop('Plan only: verified old containers can be gracefully stopped using --apply --stop-orphans')
+    for cid in ordered:
+        rec=records[cid]
+        # Re-scan before each signal; refuse an unrecognized or restarted app.
+        fresh,unknown=attribute_holders(old_volume_holders(paths),records)
+        expect(not unknown,'Unexpected process opened a legacy volume; stopped before further signals')
+        if cid not in fresh:continue
+        if rec['service']=='db':
+            expect(not any(records[x]['service']!='db' for x in fresh),'Application volume holders remain; database will not be stopped yet')
+        stop_verified(cid,rec,task_pids())
+        # Let containerd/shim cleanup detach private mounts before next stop.
+        for _ in range(20):
+            fresh,unknown=attribute_holders(old_volume_holders(paths),records)
+            if cid not in fresh:break
+            time.sleep(1)
+        expect(cid not in fresh,'Legacy mounts still attached after graceful stop: '+rec['name'])
+    for _ in range(30):
+        if not old_volume_holders(paths):
+            say('All original volumes are offline; safe-copy checks can continue.')
+            return
+        time.sleep(1)
+    no_old_users(paths)
 def tree(root):
     """Yield paths without following symlink entries (including symlink dirs)."""
     todo=[(Path('.'),root)]
@@ -312,7 +464,7 @@ def lock(path,timeout=60):
                 if time.monotonic()>end:raise Stop('Another application operation is running') from None
                 time.sleep(1)
         yield
-def main(apply=False):
+def main(apply=False,stop_orphans=False):
     global LOG
     expect(os.geteuid()==0,'Use sudo as server operator')
     os.umask(0o077)
@@ -328,6 +480,8 @@ def main(apply=False):
         for path in paths:secure_path(path,'Legacy volume directory')
         db=src_vol('traccar','database')
         expect((db/'mysql').is_dir() and (db/'traccar').is_dir() and any((db/'traccar').glob('tc_users.*')),'Original Traccar table files missing')
+        expect(shutil.disk_usage(RELEASE).free>=10*1024**3 and shutil.disk_usage(root).free>=10*1024**3,'Not enough reserve space; no orphan processes stopped')
+        if stop_orphans:retire_orphans(paths,apply)
         no_old_users(paths)
         total=0
         for path in paths:
@@ -370,8 +524,9 @@ def main(apply=False):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply',action='store_true',help='Create verified separate copies and recover both RC1 apps')
+    parser.add_argument('--stop-orphans',action='store_true',help='Gracefully stop only verified legacy YakouGPS/Roundcube container init processes; never SIGKILL')
     args=parser.parse_args()
-    try:main(args.apply)
+    try:main(args.apply,args.stop_orphans)
     except (Stop,OSError,ValueError,TypeError,KeyError) as e:
         say('STOP: '+(str(e) if isinstance(e,Stop) else type(e).__name__))
         if LOG:say('Private backup/log retained: '+str(LOG.parent)+'; do not rerun over copied volumes or delete legacy data.')

@@ -36,4 +36,40 @@ class RestoreTests(unittest.TestCase):
         with patch.object(m,'docker',side_effect=['','containerid']):
             with self.assertRaisesRegex(m.Stop,'already has active-namespace containers'):
                 m.check_empty_destinations()
+    def test_attribute_only_known_container(self):
+        a='a'*64;b='b'*64;records={a:{'name':'yakou-traccar-db-1'}}
+        proc={
+            11:{'ids':{a},'shim_ids':set(),'comm':'mariadbd','init':True},
+            12:{'ids':set(),'shim_ids':{a},'comm':'containerd-shim','init':False},
+            13:{'ids':{b},'shim_ids':set(),'comm':'unrelated','init':True},
+        }
+        known,unknown=m.attribute_holders({11:'mount',12:'file',13:'mount'},records,proc.get)
+        self.assertEqual(known,{a:[11,12]})
+        self.assertEqual(unknown,{13:('unrelated','mount')})
+    def test_refuse_unknown_before_signal(self):
+        a='a'*64
+        with patch.object(m,'old_container_records',return_value={a:{}}),patch.object(m,'old_volume_holders',return_value={11:'mount'}),patch.object(m,'attribute_holders',return_value=({}, {11:('unknown','mount')})),patch.object(m,'stop_verified') as send:
+            with self.assertRaisesRegex(m.Stop,'Unverified processes'):
+                m.retire_orphans([],True)
+            send.assert_not_called()
+    def test_verified_init_refuses_wrong_cgroup_or_noninit(self):
+        a='a'*64;b='b'*64
+        for info in ({'ids':{b},'init':True},{'ids':{a},'init':False}):
+            with patch.object(m,'proc_info',return_value=info):
+                with self.assertRaisesRegex(m.Stop,'Cannot prove'):
+                    m.verified_init(a,{'pid':50,'name':'test'}, {})
+        with patch.object(m,'proc_info',return_value={'ids':{a},'init':True}):
+            self.assertEqual(m.verified_init(a,{'pid':50,'name':'test'},{a:50}),50)
+    def test_retire_apps_before_db(self):
+        a='a'*64;b='b'*64;c='c'*64
+        records={a:{'name':'yakou-traccar-db-1','service':'db','pid':11},
+                 b:{'name':'yakou-traccar-app-1','service':'app','pid':12},
+                 c:{'name':'yakou-roundcube-app-1','service':'app','pid':13}}
+        remaining={a:[11],b:[12],c:[13]};order=[]
+        def holders(_):return {p:'mount' for ps in remaining.values() for p in ps}
+        def classify(*args):return dict(remaining),{}
+        def stop(cid,rec,taskmap):order.append(cid);remaining.pop(cid)
+        with patch.object(m,'old_container_records',return_value=records),patch.object(m,'old_volume_holders',side_effect=holders),patch.object(m,'attribute_holders',side_effect=classify),patch.object(m,'task_pids',return_value={}),patch.object(m,'verified_init',side_effect=lambda cid,rec,t:rec['pid']),patch.object(m,'stop_verified',side_effect=stop):
+            m.retire_orphans([],True)
+        self.assertEqual(order,[c,b,a])
 if __name__=='__main__':unittest.main()
