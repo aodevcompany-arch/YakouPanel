@@ -101,7 +101,7 @@ def php_and_ssl():
            "COALESCE(CAST(s.expires_at AS CHAR),'none') FROM domains d "
            "LEFT JOIN php_pools p ON p.id=d.php_pool_id "
            "LEFT JOIN ssl_certificates s ON s.domain_id=d.id "
-           "WHERE d.name='boxed.website' AND d.deleted_at IS NULL")
+           "WHERE d.name='boxed.website'")
     rc,out,_=cmd(['mariadb','--no-defaults','--protocol=socket','-uroot','--batch','--skip-column-names','--raw','yakoupanel_panel','-e',query])
     if rc==0:
         if not out:say('boxed.website panel domain','not found in domain table')
