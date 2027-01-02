@@ -92,14 +92,30 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def call(opener,path,method='GET',form=None):
     payload=None if form is None else urllib.parse.urlencode(form).encode()
+    # Traccar 6.18.1 JAX-RS resources declare different @Consumes types,
+    # including for bodyless GET requests. SessionResource consumes form data;
+    # ServerResource and UserResource consume JSON. Sending form Content-Type
+    # to /api/server or /api/users causes HTTP 415 on this release.
+    session_path=path=='/api/session' or re.fullmatch(r'/api/session/[1-9][0-9]*',path) is not None
+    if not session_path and path not in ('/api/server','/api/users'):
+        raise Rejected('unknown GPS API route')
+    if form is not None and not session_path:
+        raise Rejected('unexpected form data for GPS API route')
+    content_type='application/x-www-form-urlencoded' if session_path else 'application/json'
     req=urllib.request.Request(BASE+path,data=payload,method=method,headers={
-        'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json',
+        'Content-Type':content_type,'Accept':'application/json',
         'Origin':GPS_ORIGIN,'Host':GPS_HOST})
-    with opener.open(req,timeout=12) as r:
-        if r.status==204:return None
-        raw=r.read(8*1024*1024+1)
-        if len(raw)>8*1024*1024: raise Rejected('response too large')
-        return json.loads(raw) if raw else None
+    try:
+        with opener.open(req,timeout=12) as r:
+            if r.status==204:return None
+            raw=r.read(8*1024*1024+1)
+            if len(raw)>8*1024*1024: raise Rejected('response too large')
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as e:
+        # Report status and an allowlisted route only. Never dump response
+        # bodies, request headers, credentials or cookies.
+        route='/api/session/{id}' if session_path and path!='/api/session' else path
+        raise Rejected(f'{method} {route}: HTTP {e.code}') from None
 
 def read_admin():
     p=APP/'initial-admin.json'
@@ -291,13 +307,21 @@ def check_admin():
     try:
         admin=read_admin()
         account=call(opener,'/api/session','POST',{'email':admin['email'],'password':admin['password']})
-        if not isinstance(account,dict) or account.get('administrator') is not True or account.get('disabled') is not False:
+        if not isinstance(account,dict) or account.get('administrator') is not True or account.get('disabled') is not False or type(account.get('id')) is not int:
             raise Rejected('administrator policy')
         session_cookie(jar)
+        identity=call(opener,'/api/session')
+        if not isinstance(identity,dict) or identity.get('id')!=account['id'] or identity.get('administrator') is not True or identity.get('disabled') is not False:
+            raise Rejected('administrator session identity could not be verified')
+        print('Traccar administrator session verified.',flush=True)
         state=call(opener,'/api/server')
         if not isinstance(state,dict) or state.get('registration') is not False or state.get('version') != '6.18.1':
-            raise Rejected('GPS registration policy')
-        print('Traccar administrator session and registration policy verified.')
+            raise Rejected('GPS registration/version policy')
+        print('Traccar server API verified: 6.18.1, public registration closed.',flush=True)
+        users=call(opener,'/api/users')
+        if not isinstance(users,list):
+            raise Rejected('GPS user list not available')
+        print('Traccar user API verified. No administrator password changed.',flush=True)
     finally:
         try:call(opener,'/api/session','DELETE')
         except Exception:pass
@@ -307,7 +331,7 @@ if __name__=='__main__':
     if sys.argv[1:] == ['--check-admin']:
         try:check_admin()
         except Exception as e:
-            print('Traccar SSO preflight rejected:',type(e).__name__,file=sys.stderr)
+            print('Traccar SSO preflight rejected:',str(e) if isinstance(e,Rejected) else type(e).__name__,file=sys.stderr)
             sys.exit(1)
     elif len(sys.argv)==1:main()
     else:sys.exit('Invalid arguments')

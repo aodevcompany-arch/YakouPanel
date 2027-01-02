@@ -15,6 +15,45 @@ class UnixClient(http.client.HTTPConnection):
     def connect(self):
         self.sock=socket.socket(socket.AF_UNIX);self.sock.settimeout(5);self.sock.connect(self.path)
 class SSOTests(unittest.TestCase):
+    def test_traccar_resource_media_types(self):
+        # Reproduce the deployed 415 if the resource's declared media type
+        # is wrong. Exercise every real broker call, not a mocked b.call().
+        class StrictOpener:
+            def __init__(self):self.calls=[]
+            def open(self,req,timeout):
+                path=urllib.parse.urlsplit(req.full_url).path
+                content=req.get_header('Content-type')
+                expected='application/x-www-form-urlencoded' if path.startswith('/api/session') else 'application/json'
+                if content!=expected:
+                    raise b.urllib.error.HTTPError(req.full_url,415,'Unsupported Media Type',{},None)
+                self.calls.append((req.get_method(),path,content,req.data))
+                class Response(io.BytesIO):status=200
+                return Response(b'{}')
+        opener=StrictOpener()
+        b.call(opener,'/api/session','POST',{'email':'admin@example.com','password':'dummy'})
+        b.call(opener,'/api/session')
+        b.call(opener,'/api/server')
+        b.call(opener,'/api/users')
+        b.call(opener,'/api/session/12')
+        b.call(opener,'/api/session')
+        b.call(opener,'/api/session','DELETE')
+        self.assertEqual(len(opener.calls),7)
+        self.assertEqual(urllib.parse.parse_qs(opener.calls[0][3].decode())['password'],['dummy'])
+        self.assertEqual(opener.calls[2][2],'application/json')
+        self.assertEqual(opener.calls[3][2],'application/json')
+        self.assertEqual(opener.calls[4][2],'application/x-www-form-urlencoded')
+    def test_api_http_error_safe_diagnostic(self):
+        class FailingOpener:
+            def open(self,req,timeout):
+                raise b.urllib.error.HTTPError(req.full_url,415,'error',{},io.BytesIO(b'private response'))
+        with self.assertRaisesRegex(b.Rejected,r'^GET /api/server: HTTP 415$'):
+            b.call(FailingOpener(),'/api/server')
+    def test_admin_preflight_checks_all_media_routes(self):
+        admin={'id':1,'administrator':True,'disabled':False}
+        calls=[admin,admin,{'registration':False,'version':'6.18.1'},[admin],None]
+        with patch.object(b,'read_admin',return_value={'email':'admin@example.com','password':'dummy'}),patch.object(b,'call',side_effect=calls) as api,patch.object(b,'session_cookie',return_value='adminCookie'):
+            b.check_admin()
+            self.assertEqual([x.args[1] for x in api.call_args_list],['/api/session','/api/session','/api/server','/api/users','/api/session'])
     def test_codes_single_use(self):
         c=b.Codes(); code=c.issue(UID,BIND)
         self.assertEqual(c.consume(code),(UID,BIND))

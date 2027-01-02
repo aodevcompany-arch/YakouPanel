@@ -37,13 +37,14 @@ def data():
     return v
 def check(c,style):
     # Same request headers as the existing worker and the SSO broker.
-    headers={'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded',
+    headers={'Accept':'application/json',
         'Origin':PUBLIC if style=='SSO' else BASE}
     if style=='SSO':headers['Host']='gps.boxed.website'
     jar=http.cookiejar.CookieJar()
     op=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),urllib.request.HTTPCookieProcessor(jar))
     def call(path,method='GET',fields=None):
-        req=urllib.request.Request(BASE+path,data=urllib.parse.urlencode(fields).encode() if fields is not None else None,headers=headers,method=method)
+        req_headers={**headers,'Content-Type':'application/x-www-form-urlencoded' if path=='/api/session' or path.startswith('/api/session/') else 'application/json'}
+        req=urllib.request.Request(BASE+path,data=urllib.parse.urlencode(fields).encode() if fields is not None else None,headers=req_headers,method=method)
         try:
             with op.open(req,timeout=12) as r:
                 raw=r.read(1024*1024+1)
