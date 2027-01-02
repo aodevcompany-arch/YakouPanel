@@ -1,0 +1,26 @@
+[Unit]
+Description=YakouGPS single-use tenant SSO broker
+After=mariadb.service docker.service
+Requires=docker.service
+ConditionPathExists=/opt/yakou-apps/traccar/initial-admin.json
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+RuntimeDirectory=yakou-gps-sso
+RuntimeDirectoryMode=0755
+ExecStart=/usr/bin/python3 /opt/yakou-release/gps-sso-broker.py
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/run/yakou-gps-sso /run/mysqld
+TimeoutStopSec=5s
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+    # YakouGPS RC1 single-use SSO; no public access to issue socket.
+    location = /yakou/sso/start {
+        limit_except GET { deny all; }
+        access_log off;
+        proxy_pass http://unix:/run/yakou-gps-sso/consume.sock:/yakou/sso/start;
+        proxy_set_header Host $host;
+        proxy_set_header Origin $http_origin;
+        proxy_set_header Referer $http_referer;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 90s;
+    }
+    location = /yakou/sso/consume {
+        limit_except POST { deny all; }
+        client_max_body_size 4k;
+        access_log off;
+        proxy_pass http://unix:/run/yakou-gps-sso/consume.sock:/yakou/sso/consume;
+        proxy_set_header Host $host;
+        proxy_set_header Origin $http_origin;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 90s;
+    }
